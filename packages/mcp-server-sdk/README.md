@@ -1022,7 +1022,7 @@ The SDK provides several subpath exports for tree-shaking:
 
 - Node.js 22.23.4+, 24.22.1+ or 26.12.1+ (see [Node.js version](#nodejs-version))
 - TypeScript >= 5.0
-- `@anthropic-ai/claude-agent-sdk` (optional, for eval testing)
+- `@anthropic-ai/claude-agent-sdk`, only if you use `@umbraco-cms/mcp-server-sdk/evals`. Install it yourself as a **devDependency** (`npm install -D @anthropic-ai/claude-agent-sdk`). The SDK deliberately does not declare it as a peer dependency: a peer link from a runtime dependency makes npm mark it `devOptional` instead of `dev` in `package-lock.json`, so SBOM tools count it as shipped, and it is licensed under Anthropic's Commercial Terms.
 
 ## Node.js version
 
