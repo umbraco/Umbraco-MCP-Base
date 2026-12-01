@@ -52,6 +52,16 @@ jobs:
           echo "beta=$BETA" >> "$GITHUB_OUTPUT"
           echo "Latest dist-tag: $LATEST"
           echo "Beta dist-tag: $BETA"
+          # Only smoke @beta while it is ahead of @latest. Once a stable release
+          # ships, the beta tag is left on an old pre-release that never gets
+          # fixes, so scaffolding it would fail forever on upstream type drift.
+          if [ -n "$BETA" ] && npx --yes semver@7.7.2 -p -r ">$LATEST" "$BETA" >/dev/null; then
+            echo "test_beta=true" >> "$GITHUB_OUTPUT"
+            echo "Beta is ahead of latest; @beta scaffold will be tested"
+          else
+            echo "test_beta=false" >> "$GITHUB_OUTPUT"
+            echo "Beta is not ahead of latest; skipping @beta scaffold"
+          fi
 
       - name: Scaffold project via npx (latest dist-tag)
         working-directory: ${{ runner.temp }}
@@ -76,7 +86,7 @@ jobs:
         run: npm run compile
 
       - name: Scaffold project via npx (beta dist-tag)
-        if: steps.version.outputs.beta != ''
+        if: steps.version.outputs.test_beta == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           npx --yes @umbraco-cms/create-umbraco-mcp-server@beta smoke-beta
@@ -84,12 +94,12 @@ jobs:
           test -f smoke-beta/package.json
 
       - name: Install dependencies in @beta scaffolded project
-        if: steps.version.outputs.beta != ''
+        if: steps.version.outputs.test_beta == 'true'
         working-directory: ${{ runner.temp }}/smoke-beta
         run: npm install
 
       - name: Typecheck @beta scaffolded project
-        if: steps.version.outputs.beta != ''
+        if: steps.version.outputs.test_beta == 'true'
         working-directory: ${{ runner.temp }}/smoke-beta
         run: npm run compile
 
