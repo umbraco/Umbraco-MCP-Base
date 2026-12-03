@@ -773,8 +773,9 @@ async function handleCallback(
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request: result.authRequest,
       userId: result.props.userId,
-      // Grant metadata is stored unencrypted; the user's name and email stay
-      // in props, which the provider encrypts.
+      // Grant metadata is stored unencrypted, so keep it empty. Props carry
+      // no personal data either: they are sent on as a request header that
+      // workerd may log in full (#506).
       metadata: {},
       scope: result.authRequest.scope,
       props: result.props,
