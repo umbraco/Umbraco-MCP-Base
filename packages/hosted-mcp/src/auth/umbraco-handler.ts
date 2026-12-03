@@ -973,8 +973,6 @@ export function createCallbackHandler(env: HostedMcpEnv) {
       props: {
         umbracoTokenKey: tokenKey,
         userId: userInfo.sub,
-        userName: userInfo.name,
-        userEmail: userInfo.email,
         consentChoices,
       },
       authRequest,
