@@ -39,27 +39,29 @@ export function serializeParams(params: Record<string, unknown> | undefined): st
  * `serializeParams`), so a `?` or `#` in the path, or a `..` segment, can only
  * have come from a parameter value. `..` is matched in the forms a URL parser
  * resolves: plain, percent-encoded (`%2e`) and with `\` as the separator.
- * Control characters are rejected outright: the URL parser strips tab, CR and
- * LF before resolving dot segments, so `.\t.` would otherwise become `..` after
- * this check had passed it.
+ * The checks run on the path as the URL parser will see it. Before resolving
+ * dot segments the parser drops tab, CR and LF anywhere (so `.\t.` becomes
+ * `..`) and trims control characters and spaces from the end of the URL (so a
+ * trailing `.. ` becomes `..` when no query string follows); both are removed
+ * here first. A path that only carries a stray one still passes, as it always
+ * has: the request is sent as built, and the parser drops them anyway.
  * Anything else, including the `%2F` of a handler that encodes a file path,
  * passes. Throws a ToolValidationError so the agent can correct its arguments.
  * @internal Exported for `@umbraco-cms/mcp-hosted` (released in lockstep); not a
  *   supported public API, so its shape may change in any release.
  */
 export function assertSafeRequestPath(path: string): void {
+  const parsed = path.replace(/[\t\n\r]/g, "").replace(/[\x00-\x20]+$/, "");
   let problem: string | undefined;
-  if (/[\x00-\x1f\x7f]/.test(path)) {
-    problem = "contains control characters";
-  } else if (/[?#]/.test(path)) {
+  if (/[?#]/.test(parsed)) {
     problem = "contains '?' or '#'";
-  } else if (path.split(/[\\/]/).some((segment) => /^(?:\.|%2e){2}$/i.test(segment))) {
+  } else if (parsed.split(/[\\/]/).some((segment) => /^(?:\.|%2e){2}$/i.test(segment))) {
     problem = "contains a '..' segment";
   }
   if (problem) {
     throw new ToolValidationError({
       title: "Invalid Input",
-      detail: `The request path '${path}' built from the tool's arguments ${problem}. Pass ids and paths as plain values, without '?', '#', '../' or control characters.`,
+      detail: `The request path '${path}' built from the tool's arguments ${problem}. Pass ids and paths as plain values, without '?', '#' or '../'.`,
       extensions: { path },
     });
   }
