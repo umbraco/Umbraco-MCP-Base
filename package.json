@@ -1,6 +1,6 @@
 {
   "name": "umbraco-mcp-server-sdk-monorepo",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "private": true,
   "description": "Umbraco MCP Server SDK monorepo",
   "workspaces": [
