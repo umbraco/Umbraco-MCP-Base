@@ -39,7 +39,6 @@ const options: HostedMcpServerOptions = {
       `auth:${Date.now()}`,
       JSON.stringify({
         userId: props.userId,
-        userName: props.userName,
         timestamp: new Date().toISOString(),
       })
     );

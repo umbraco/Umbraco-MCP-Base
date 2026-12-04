@@ -341,7 +341,7 @@ async function runCheck(serverOptions: CreateServerOptions, options: SessionIsol
       tokenOwners.set(refreshTokenFor(label, 0), label);
     }
     await storeUmbracoToken(kv, tokenKey, tokens as never, { oauthClientId: "isolation-check", baseUrl, serverUrl: baseUrl });
-    const props: AuthProps = { umbracoTokenKey: tokenKey, userId: `isolation-${label}`, userName: `Session ${label}`, ...overrides?.props };
+    const props: AuthProps = { umbracoTokenKey: tokenKey, userId: `isolation-${label}`, ...overrides?.props };
     const server = await createPerRequestServer(createOptions, sessionEnv, props);
     await options.init?.({ label, server, env: sessionEnv, props });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

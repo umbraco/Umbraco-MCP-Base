@@ -1146,8 +1146,7 @@ describe("createCallbackHandler", () => {
       const result = await signIn();
       expect(result.props.userId).toMatch(/^[0-9a-f]{32}$/);
       expect(result.props.userId).not.toContain("user-guid-1");
-      expect(result.props.userName).toBe("Ada");
-      expect(result.props.userEmail).toBe("ada@example.com");
+      expect(Object.keys(result.props).sort()).toEqual(["consentChoices", "umbracoTokenKey", "userId"]);
     });
 
     it("gives the same user the same id on each sign-in, so a new grant replaces their old one", async () => {
