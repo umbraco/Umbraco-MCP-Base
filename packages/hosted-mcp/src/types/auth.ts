@@ -63,10 +63,6 @@ export interface AuthProps extends Record<string, unknown> {
   umbracoTokenKey: string;
   /** Umbraco user subject identifier */
   userId: string;
-  /** Umbraco user display name */
-  userName?: string;
-  /** Umbraco user email */
-  userEmail?: string;
   /** User's consent choices (modes, read-only, site) */
   consentChoices?: ConsentChoices;
 }
