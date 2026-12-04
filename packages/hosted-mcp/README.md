@@ -213,7 +213,7 @@ See [Multi-Site Deployments](https://docs.umbraco.com/umbraco-in-ai/mcp/base-mcp
 
 ### E2E testing helpers (MCP Inspector)
 
-`@umbraco-cms/mcp-hosted/testing` also exports Playwright helpers (`startInspector`, `connectInspector`, `getToolNames`, ...) that drive the MCP Inspector. `startInspector` runs `npx @modelcontextprotocol/inspector@1.0.1`; `SUPPORTED_INSPECTOR_VERSION` and `INSPECTOR_PACKAGE` expose the pin. 1.0.1 is the only release known to work: 2.x never prints its "up and running" line and 1.0.7 loses its proxy settings after the OAuth callback. Newer Inspector releases are not supported.
+`@umbraco-cms/mcp-hosted/testing` also exports Playwright helpers (`startInspector`, `connectInspector`, `getToolNames`, ...) that drive the MCP Inspector. `startInspector` runs `npx @modelcontextprotocol/inspector@1.0.1`; `SUPPORTED_INSPECTOR_VERSION` and `INSPECTOR_PACKAGE` expose the pin. 1.0.1 is the release the helpers are verified against: 2.x never prints its "up and running" line and 1.0.7 loses its proxy settings after the OAuth callback. Newer Inspector releases (1.0.7, 2.x) are not supported.
 
 ### Session isolation check
 

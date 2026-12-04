@@ -19,7 +19,7 @@ export interface InspectorPorts {
 }
 
 /**
- * The only MCP Inspector release these helpers are known to work with.
+ * The MCP Inspector release these helpers are pinned to and verified against.
  * 2.x never prints the "up and running" line and 1.0.7 loses its proxy settings
  * after the OAuth callback, so the version is pinned rather than left to npx.
  */
