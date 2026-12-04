@@ -18,9 +18,9 @@
  *   discovery.
  * - The MCP session (Durable Object) only sees its own bindings, so
  *   `createSiteRoutingApiHandler` marks the request's props with `viaRouter`,
- *   and `createPerRequestServer` / `registerChainedTools` swap the store the
- *   same way. Umbraco token refreshes inside the session then read and write
- *   the store the login lives in.
+ *   and `createPerRequestServer` swaps the store the same way. Umbraco token
+ *   refreshes inside the session then read and write the store the login
+ *   lives in. `registerChainedTools` registers nothing for such a session.
  */
 
 import type { HostedMcpEnv } from "../types/env.js";
@@ -95,6 +95,16 @@ export function loginStoreEnvForRequest(request: Request, env: HostedMcpEnv): Ho
 }
 
 /**
+ * Whether an MCP session was started through a router host, from the
+ * `viaRouter` mark `createSiteRoutingApiHandler` put on its props.
+ * `registerChainedTools` registers nothing for such a session; a Worker can
+ * also use this to skip loading a chained server's collections it won't use.
+ */
+export function isRouterSession(props: Partial<AuthProps> | undefined): boolean {
+  return props?.viaRouter === true;
+}
+
+/**
  * The env an MCP session should use, from the `viaRouter` mark
  * `createSiteRoutingApiHandler` put on its props: the router's store when the
  * session was started through a router host, otherwise `env` unchanged.
@@ -102,5 +112,5 @@ export function loginStoreEnvForRequest(request: Request, env: HostedMcpEnv): Ho
  * @throws {RouterLoginStoreUnboundError} When marked but `OAUTH_KV_SHARED` isn't bound
  */
 export function loginStoreEnvForSession(env: HostedMcpEnv, props: Partial<AuthProps> | undefined): HostedMcpEnv {
-  return props?.viaRouter === true ? withRouterLoginStore(env) : env;
+  return isRouterSession(props) ? withRouterLoginStore(env) : env;
 }

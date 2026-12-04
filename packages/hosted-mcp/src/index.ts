@@ -59,6 +59,10 @@ export {
   type RegisterChainedToolsOptions,
 } from "./server/register-chained-tools.js";
 
+// Behind a router: whether this MCP session came through a router host
+// (`registerChainedTools` registers nothing for one).
+export { isRouterSession } from "./auth/login-store.js";
+
 // ============================================================================
 // Telemetry
 // ============================================================================

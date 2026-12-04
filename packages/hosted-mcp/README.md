@@ -228,6 +228,8 @@ ROUTER_HOSTS = "cms.editor.mcp.example.com"
 
 Requests on a `ROUTER_HOSTS` host use `OAUTH_KV_SHARED`, and every other request uses `OAUTH_KV`, so direct connectors keep working. The MCP session uses the same store as the request that started it, including for Umbraco token refreshes. A router host with no `OAUTH_KV_SHARED` binding gets a 500 rather than falling back to the Worker's own store. With `ROUTER_HOSTS` unset, nothing changes.
 
+Behind a router, `registerChainedTools` registers nothing: the router's CMS editor Worker already serves the CMS tools, so a product Worker that chained them too would list each one twice. The same Worker on its own address still chains them. To skip loading the chained server's collections as well, check `isRouterSession(this.props)` before loading them.
+
 This needs `createWorkerExport` and `createSiteRoutingApiHandler`: the first picks the store for the request, and the second tells the MCP session which store it is.
 
 ### E2E testing helpers (MCP Inspector)
