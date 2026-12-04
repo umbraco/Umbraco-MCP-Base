@@ -206,6 +206,8 @@ export class InProcessConnection implements McpConnection {
       enabledTools: this.filterConfig?.tools ?? [],
       enabledCollections: this.filterConfig?.toolCollections ?? [],
       enabledSlices: this.filterConfig?.slices ?? [],
+      disabledSlices: this.filterConfig?.excludeSlices ?? [],
+      readOnly: this.filterConfig?.readOnly ?? false,
     };
   }
 }
