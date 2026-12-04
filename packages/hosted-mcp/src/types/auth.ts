@@ -65,6 +65,13 @@ export interface AuthProps extends Record<string, unknown> {
   userId: string;
   /** User's consent choices (modes, read-only, site) */
   consentChoices?: ConsentChoices;
+  /**
+   * Whether this request arrived on a router host (`ROUTER_HOSTS`), so its
+   * login lives in `OAUTH_KV_SHARED`. Set on every authenticated request by
+   * `createSiteRoutingApiHandler`, which always overwrites it from the
+   * request's host; never stored with the grant.
+   */
+  viaRouter?: boolean;
 }
 
 /**

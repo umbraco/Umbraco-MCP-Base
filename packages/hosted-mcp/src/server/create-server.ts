@@ -59,6 +59,7 @@ import { aliasOnly } from "../cloud/site-id.js";
 import type { HostedMcpEnv } from "../types/env.js";
 import type { MultiSiteConfig, SiteConfig, SiteRoutingResolver } from "../types/multi-site.js";
 import { loadWorkerConfig, loadSiteConfig } from "../config/worker-config.js";
+import { loginStoreEnvForSession } from "../auth/login-store.js";
 import { NO_TOOLS_SENTINEL } from "./chained-filter.js";
 import { createFetchClientFromKV } from "../http/umbraco-fetch-client.js";
 import { fetchCurrentUser, assertManagementApiObject, ManagementApiBlockedError } from "./current-user.js";
@@ -560,6 +561,10 @@ export async function createPerRequestServer(
   props: AuthProps,
   sessionId?: string
 ): Promise<McpServer> {
+  // A session started through a router host keeps its login in the router's
+  // store: read and refresh the Umbraco token there (see auth/login-store.ts).
+  env = loginStoreEnvForSession(env, props);
+
   // Install the tracing adapter first: it has to be in place before the init
   // span below is opened, let alone before any tool can run. Only static facts
   // go on it — see `createCloudflareTracingAdapter` for why request-scoped

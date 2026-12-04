@@ -369,4 +369,58 @@ describe("registerChainedTools", () => {
     // Tools should still be registered (clientFactory is passed through, not called here)
     expect(count).toBe(2);
   });
+
+  describe("login store", () => {
+    const ownStore = { name: "own" } as unknown as KVNamespace;
+    const routerStore = { name: "router" } as unknown as KVNamespace;
+    const envWithStores = (): HostedMcpEnv =>
+      ({ ...createMockEnv(), OAUTH_KV: ownStore, OAUTH_KV_SHARED: routerStore }) as HostedMcpEnv;
+
+    const storeUsedForUser = async () => {
+      const { createFetchClientFromKV } = await import("../../http/umbraco-fetch-client.js");
+      const calls = (createFetchClientFromKV as jest.Mock).mock.calls;
+      expect(calls).toHaveLength(1);
+      return (calls[0][0] as HostedMcpEnv).OAUTH_KV;
+    };
+
+    it("reads the user from the router's store for a session started through a router host", async () => {
+      await registerChainedTools({
+        server: createMockServer() as any,
+        env: envWithStores(),
+        props: createMockProps({ viaRouter: true }),
+        chainedServer,
+      });
+
+      expect(await storeUsedForUser()).toBe(routerStore);
+    });
+
+    it("reads the user from the Worker's own store otherwise", async () => {
+      await registerChainedTools({
+        server: createMockServer() as any,
+        env: envWithStores(),
+        props: createMockProps({ viaRouter: false }),
+        chainedServer,
+      });
+
+      expect(await storeUsedForUser()).toBe(ownStore);
+    });
+
+    it("registers nothing when a router session has no router store bound", async () => {
+      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const count = await registerChainedTools({
+          server: createMockServer() as any,
+          env: { ...createMockEnv(), OAUTH_KV: ownStore } as HostedMcpEnv,
+          props: createMockProps({ viaRouter: true }),
+          chainedServer,
+        });
+
+        expect(count).toBe(0);
+        const { createFetchClientFromKV } = await import("../../http/umbraco-fetch-client.js");
+        expect(createFetchClientFromKV).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+  });
 });
