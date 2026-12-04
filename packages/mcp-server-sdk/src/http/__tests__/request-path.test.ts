@@ -51,8 +51,17 @@ describe("assertSafeRequestPath", () => {
     `${base}/document/.%2E/user`,
     `${base}/document/..\\user`,
     `${base}/script/a\\..\\b`,
-  ])("rejects %s", (path) => {
+    // The URL parser strips tab/CR/LF before resolving dot segments.
+    `${base}/script/.\t./user/current`,
+    `${base}/script/.\n./.\r./user/current`,
+    `${base}/script/a\u0000b`,
+    `${base}/script/a\u007fb`,
+  ])("rejects %j", (path) => {
     expect(() => assertSafeRequestPath(path)).toThrow(ToolValidationError);
+  });
+
+  it("rejects control characters even when a path stays in place after parsing", () => {
+    expect(() => assertSafeRequestPath(`${base}/script/my\tfile.js`)).toThrow(/control characters/);
   });
 
   it("names the path in the error so the agent can correct its arguments", () => {

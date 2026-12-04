@@ -39,6 +39,9 @@ export function serializeParams(params: Record<string, unknown> | undefined): st
  * `serializeParams`), so a `?` or `#` in the path, or a `..` segment, can only
  * have come from a parameter value. `..` is matched in the forms a URL parser
  * resolves: plain, percent-encoded (`%2e`) and with `\` as the separator.
+ * Control characters are rejected outright: the URL parser strips tab, CR and
+ * LF before resolving dot segments, so `.\t.` would otherwise become `..` after
+ * this check had passed it.
  * Anything else, including the `%2F` of a handler that encodes a file path,
  * passes. Throws a ToolValidationError so the agent can correct its arguments.
  * @internal Exported for `@umbraco-cms/mcp-hosted` (released in lockstep); not a
@@ -46,7 +49,9 @@ export function serializeParams(params: Record<string, unknown> | undefined): st
  */
 export function assertSafeRequestPath(path: string): void {
   let problem: string | undefined;
-  if (/[?#]/.test(path)) {
+  if (/[\x00-\x1f\x7f]/.test(path)) {
+    problem = "contains control characters";
+  } else if (/[?#]/.test(path)) {
     problem = "contains '?' or '#'";
   } else if (path.split(/[\\/]/).some((segment) => /^(?:\.|%2e){2}$/i.test(segment))) {
     problem = "contains a '..' segment";
@@ -54,7 +59,7 @@ export function assertSafeRequestPath(path: string): void {
   if (problem) {
     throw new ToolValidationError({
       title: "Invalid Input",
-      detail: `The request path '${path}' built from the tool's arguments ${problem}. Pass ids and paths as plain values, without '?', '#' or '../'.`,
+      detail: `The request path '${path}' built from the tool's arguments ${problem}. Pass ids and paths as plain values, without '?', '#', '../' or control characters.`,
       extensions: { path },
     });
   }

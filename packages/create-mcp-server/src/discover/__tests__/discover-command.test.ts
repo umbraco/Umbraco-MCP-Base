@@ -19,9 +19,12 @@ const mockFs = createMockFs(loadScaffoldedFixture(PROJECT_DIR, PROJECT_NAME));
 jest.unstable_mockModule("node:fs", () => mockFs.module);
 
 const mockExecSync = jest.fn();
+// suggest-modes runs `claude` through execFileSync; route it to the same mock
+// so each test's "claude not found" stub covers both.
 jest.unstable_mockModule("node:child_process", () => ({
   execSync: mockExecSync,
-  default: { execSync: mockExecSync },
+  execFileSync: mockExecSync,
+  default: { execSync: mockExecSync, execFileSync: mockExecSync },
 }));
 
 // Mock prompts
