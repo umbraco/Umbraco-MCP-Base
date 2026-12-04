@@ -13,6 +13,7 @@ import type { SiteConfig, SiteRoutingConfig } from "../types/multi-site.js";
 import type { AuthProps } from "../types/auth.js";
 import { buildPrefixRegex, extractSiteIdFromPath } from "./path-prefix.js";
 import { getStoredUmbracoToken } from "../auth/token-storage.js";
+import { isRouterHost } from "../auth/login-store.js";
 import { constantTimeEqual } from "../crypto/constant-time.js";
 import { resourceMetadataUrlFor } from "../server/resource-metadata.js";
 import { hashWithKey, siteRef } from "../telemetry/request-telemetry.js";
@@ -122,12 +123,19 @@ export interface SiteRoutingApiHandlerOptions {
  * entry once Umbraco definitively rejects it. When it's gone, the outer grant
  * is revoked and the request gets a `401 invalid_token`, which MCP clients
  * answer by signing in again (#371). The Durable Object can't send that 401
- * itself (it is reached over a WebSocket upgrade), so it fails its start
- * instead (`UmbracoSignInUnavailableError`). When that start failed because
- * the entry was absent or was deleted (`expired`), this check returns the 401
- * once the entry reads as gone here. Other definitive rejections
- * (`misconfigured`, `request_rejected`) keep the entry, so this check passes
- * and the start keeps failing until an administrator fixes the client.
+ * itself (it is reached over a WebSocket upgrade), so it deletes the entry
+ * on any definitive refresh rejection (`expired`, `misconfigured`,
+ * `request_rejected`) and fails its start (`UmbracoSignInUnavailableError`).
+ * That failure reaches this wrapper as a thrown error or a 5xx, so the check
+ * runs again then, and the same request gets the 401 rather than the error.
+ * A failure for any other reason (Umbraco unreachable, a KV outage) leaves
+ * the entry, so the error passes through unchanged.
+ *
+ * The second check relies on the Durable Object's delete being visible to
+ * this Worker's KV read. KV only promises that in the location where the
+ * write was made. A new session's Durable Object is normally created near the
+ * Worker that started it, but where it isn't, the request gets the error and
+ * the next request gets the 401, as before this check.
  */
 export function createSiteRoutingApiHandler(
   baseHandler: { fetch: FetchHandler },
@@ -137,9 +145,13 @@ export function createSiteRoutingApiHandler(
   const internalPath = options.internalPath ?? "/mcp";
   return {
     async fetch(request, env, ctx) {
+      // Tell the MCP session which login store this request's login is in.
+      markRouterRequest(request, env, ctx);
+
       // Before the rewrite: the 401's `resource_metadata` must be built from
       // the URL OAuthProvider saw, exactly as on its own 401s.
-      const expired = await rejectIfUmbracoSignInGone(request, env, ctx);
+      const original = request;
+      const expired = await rejectIfUmbracoSignInGone(original, env, ctx);
       if (expired) return expired;
 
       // An MCP session only accepts the sign-in that started it.
@@ -152,13 +164,41 @@ export function createSiteRoutingApiHandler(
         url.pathname = internalPath;
         request = new Request(url.toString(), request);
       }
-      return sealSessionForSignIn(
-        await baseHandler.fetch(request, env, ctx),
-        session.tokenKey,
-        session.sealed
-      );
+      // A session whose Umbraco refresh is rejected during this request
+      // deletes the inner entry and fails its start (`UmbracoSignInUnavailableError`),
+      // which reaches us as a thrown error or a 5xx. Without a second check the
+      // client would get that error, and only its next request the 401 that
+      // sends it back to sign-in. So check again, on the failure path only.
+      let response: Response;
+      try {
+        response = await baseHandler.fetch(request, env, ctx);
+      } catch (error) {
+        const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
+        if (gone) return gone;
+        throw error;
+      }
+      if (response.status >= 500) {
+        const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
+        if (gone) {
+          await response.body?.cancel();
+          return gone;
+        }
+      }
+      return sealSessionForSignIn(response, session.tokenKey, session.sealed);
     },
   };
+}
+
+/**
+ * Sets `props.viaRouter` from the request's host, so the MCP session (which
+ * only sees its own bindings) uses the same login store as this request (see
+ * `auth/login-store.ts`). Always overwritten, never taken from the grant.
+ * Runs before the `/at/<alias>/` rewrite, which keeps the host anyway.
+ */
+function markRouterRequest(request: Request, env: HostedMcpEnv, ctx: ExecutionContext): void {
+  const holder = ctx as { props?: unknown };
+  if (!holder.props || typeof holder.props !== "object") return;
+  holder.props = { ...(holder.props as Record<string, unknown>), viaRouter: isRouterHost(request, env) };
 }
 
 // ============================================================================

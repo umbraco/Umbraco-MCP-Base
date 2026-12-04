@@ -52,6 +52,7 @@ import {
   type SiteResolver,
 } from "./create-server.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { loginStoreEnvForRequest, RouterLoginStoreUnboundError } from "../auth/login-store.js";
 
 /**
  * Configuration for a chained MCP server's consent screen integration.
@@ -377,6 +378,20 @@ export function createWorkerExport(
         url.protocol = "https:";
         request = new Request(url.toString(), request);
         url = new URL(request.url);
+      }
+
+      // Requests on a router host use the router's login store for
+      // everything below: tenant OAuth, OAuthProvider's token checks and
+      // helpers, and sign-in (see `auth/login-store.ts`).
+      try {
+        env = loginStoreEnvForRequest(request, env);
+      } catch (error) {
+        if (!(error instanceof RouterLoginStoreUnboundError)) throw error;
+        console.error(`[mcp-hosted] ${error.message}`);
+        return new Response(
+          JSON.stringify({ error: "server_error", error_description: "Login store not configured" }),
+          { status: 500, headers: { "Content-Type": "application/json" } }
+        );
       }
 
       const pathname = url.pathname;

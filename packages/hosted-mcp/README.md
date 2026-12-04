@@ -211,6 +211,27 @@ A single Worker can serve multiple Umbraco instances. All sites share a single M
 
 See [Multi-Site Deployments](https://docs.umbraco.com/umbraco-in-ai/mcp/base-mcp/hosted-mcp/multi-site) for setup instructions, route structure, and security details.
 
+### Behind a router
+
+A router Worker can give one address to several MCP Workers, for example one per Umbraco major. The router and the Workers behind it share one login store, while each Worker can keep its own address and store during the move. A login only works on the address it was issued for, so the request's host picks the store:
+
+```toml
+# The router's login store, shared by the router and every Worker behind it
+[[kv_namespaces]]
+binding = "OAUTH_KV_SHARED"
+id = "ROUTER_KV_NAMESPACE_ID"
+
+[vars]
+# Comma-separated router hostnames (as in URL.host)
+ROUTER_HOSTS = "cms.editor.mcp.example.com"
+```
+
+Requests on a `ROUTER_HOSTS` host use `OAUTH_KV_SHARED`, and every other request uses `OAUTH_KV`, so direct connectors keep working. The MCP session uses the same store as the request that started it, including for Umbraco token refreshes. A router host with no `OAUTH_KV_SHARED` binding gets a 500 rather than falling back to the Worker's own store. With `ROUTER_HOSTS` unset, nothing changes.
+
+Behind a router, `registerChainedTools` registers nothing: the router's CMS editor Worker already serves the CMS tools, so a product Worker that chained them too would list each one twice. The same Worker on its own address still chains them. To skip loading the chained server's collections as well, check `isRouterSession(this.props)` before loading them.
+
+This needs `createWorkerExport` and `createSiteRoutingApiHandler`: the first picks the store for the request, and the second tells the MCP session which store it is.
+
 ### E2E testing helpers (MCP Inspector)
 
 `@umbraco-cms/mcp-hosted/testing` also exports Playwright helpers (`startInspector`, `connectInspector`, `getToolNames`, ...) that drive the MCP Inspector. `startInspector` runs `npx @modelcontextprotocol/inspector@1.0.1`; `SUPPORTED_INSPECTOR_VERSION` and `INSPECTOR_PACKAGE` expose the pin. 1.0.1 is the release the helpers are verified against: 2.x never prints its "up and running" line and 1.0.7 loses its proxy settings after the OAuth callback. Newer Inspector releases (1.0.7, 2.x) are not supported.

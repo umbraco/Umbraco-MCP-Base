@@ -24,6 +24,7 @@ import type { AuthProps } from "../types/auth.js";
 import type { ChainedServerConsentConfig } from "./worker-entry.js";
 import { createFetchClientFromKV } from "../http/umbraco-fetch-client.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { isRouterSession } from "../auth/login-store.js";
 import { resolveChainedFilter } from "./chained-filter.js";
 import { fetchCurrentUser } from "./current-user.js";
 import {
@@ -70,13 +71,26 @@ export interface RegisterChainedToolsOptions {
  *
  * Wrapped in try/catch — logs errors but doesn't crash the main server.
  *
- * @returns Number of proxied tools registered (0 on error or no tools)
+ * Registers nothing for a session started through a router host
+ * (`props.viaRouter`, see `auth/login-store.ts`). Behind a router the CMS
+ * editor Worker already serves the CMS tools, so a product Worker that also
+ * chained them would list every CMS tool twice. Called on its own address,
+ * the same Worker still chains them.
+ *
+ * @returns Number of proxied tools registered (0 on error, no tools, or a router session)
  */
 export async function registerChainedTools(
   options: RegisterChainedToolsOptions,
 ): Promise<number> {
   const { server, env, props, chainedServer, fetchUser = true } = options;
 
+  if (isRouterSession(props)) {
+    console.log(`[mcp-hosted] router session: not chaining ${chainedServer.name} tools`);
+    return 0;
+  }
+
+  // Only sessions on the Worker's own address get here, so `env` already has
+  // the right login store (the Worker's own).
   try {
     // Fetch the real authenticated user for chained tool filtering. When the
     // user can't be fetched, tools see a user with no sections or groups (as
