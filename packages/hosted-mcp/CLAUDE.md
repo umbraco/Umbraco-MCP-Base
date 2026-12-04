@@ -29,6 +29,8 @@ After every change:
 
 E2E tests (`npm run test:e2e`) are run manually — they require a running Umbraco instance and Worker.
 
+E2E testing helpers (`src/testing/`) drive the MCP Inspector, pinned to 1.0.1 via `SUPPORTED_INSPECTOR_VERSION` in `inspector.ts` (2.x and 1.0.7 break the helpers). Do not unpin or bump without verifying the E2E flow. Connection checks must use `getByText(..., { exact: true })` so "Disconnected" never matches "Connected".
+
 ## Architecture
 
 This package provides **library code** that consumers use in their `worker.ts`. The actual Worker entry point is defined by the consumer because it uses Wrangler virtual modules (`agents/mcp`, `@cloudflare/workers-oauth-provider`) that are only available at wrangler build time.
@@ -52,7 +54,7 @@ This package provides **library code** that consumers use in their `worker.ts`. 
 - Wrapping the OAuthProvider with `createWorkerExport()` to handle URL rewriting and the landing page
 - Wiring these together with our building blocks
 - Use `McpAgent.serve()` (Streamable HTTP), NOT `.mount()` (SSE legacy alias)
-- Wrap `McpAgent.serve()` in `createSiteRoutingApiHandler()` for the OAuthProvider's `apiHandler`. When a session's Umbraco sign-in is gone, `createPerRequestServer` throws `UmbracoSignInUnavailableError` and serves no tools. Only this wrapper answers `401 invalid_token` and sends the client back to sign-in; without it the session fails every request until the outer grant expires.
+- Wrap `McpAgent.serve()` in `createSiteRoutingApiHandler()` for the OAuthProvider's `apiHandler`. When a session's Umbraco sign-in is gone, `createPerRequestServer` throws `UmbracoSignInUnavailableError` and serves no tools. Only this wrapper answers `401 invalid_token` and sends the client back to sign-in, on the same request whose failed start found the sign-in gone (it checks the stored entry again after a thrown error or 5xx); without it the session fails every request until the outer grant expires.
 - Pass `{ binding: "MCP_AGENT" }` if the DO binding name differs from the default `MCP_OBJECT`
 - Use `new_sqlite_classes` in wrangler.toml migrations (agents library requires SQLite)
 
@@ -67,6 +69,7 @@ This package provides **library code** that consumers use in their `worker.ts`. 
 src/
 ├── auth/
 │   ├── consent.ts              # Per-client consent screen with tool selection
+│   ├── login-store.ts          # Login store by request host (OAUTH_KV vs a router's OAUTH_KV_SHARED)
 │   ├── token-storage.ts        # KV state management + Umbraco token storage/refresh
 │   └── umbraco-handler.ts      # OAuth flow handlers (authorize, callback, consent parsing)
 ├── config/
@@ -103,4 +106,5 @@ The package implements the MCP Authorization spec's Third-Party Authorization Fl
 - Every grant has a `resource`, so every access token has an audience. Outside site routing a grant without one defaults to the Worker's origin, and `/token` drops a same-origin `resource` so the grant's own applies (`auth/own-resource.ts`)
 - Under site routing the tenant client binding is checked against the client id the OAuth provider itself will use: the query string at `/authorize`, HTTP Basic or the form body at `/token`.
 - Client registration requests are capped at 16 KB. The Worker does not rate-limit registration: Cloudflare's Workers Rate Limiting binding is approximate and did not hold a limit in testing, so a rate limit belongs in front of the Worker (for example a WAF rule)
+- Behind a router (`auth/login-store.ts`): a request on a `ROUTER_HOSTS` host uses `OAUTH_KV_SHARED` instead of `OAUTH_KV`. `createWorkerExport` swaps the store for the request; `createSiteRoutingApiHandler` always overwrites `props.viaRouter` from the host, and `createPerRequestServer` swaps the session's store from it. `registerChainedTools` registers nothing for such a session: behind a router the editor Worker already serves the CMS tools. The swapped env must never keep `OAUTH_PROVIDER`: OAuthProvider caches its helpers on the env, bound to that env's `OAUTH_KV`, so a copied helper would use the wrong store. A router host without `OAUTH_KV_SHARED` fails rather than falling back to the Worker's own store
 - MCP sessions are bound to the sign-in that started them: `createSiteRoutingApiHandler` hands the client `<session id>.<tag>` (an HMAC keyed by the sign-in's token key) and refuses any request whose tag doesn't match the caller's own sign-in

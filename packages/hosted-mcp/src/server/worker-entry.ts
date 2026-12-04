@@ -52,6 +52,7 @@ import {
   type SiteResolver,
 } from "./create-server.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { loginStoreEnvForRequest, RouterLoginStoreUnboundError } from "../auth/login-store.js";
 
 /**
  * Configuration for a chained MCP server's consent screen integration.
@@ -377,6 +378,20 @@ export function createWorkerExport(
         url.protocol = "https:";
         request = new Request(url.toString(), request);
         url = new URL(request.url);
+      }
+
+      // Requests on a router host use the router's login store for
+      // everything below: tenant OAuth, OAuthProvider's token checks and
+      // helpers, and sign-in (see `auth/login-store.ts`).
+      try {
+        env = loginStoreEnvForRequest(request, env);
+      } catch (error) {
+        if (!(error instanceof RouterLoginStoreUnboundError)) throw error;
+        console.error(`[mcp-hosted] ${error.message}`);
+        return new Response(
+          JSON.stringify({ error: "server_error", error_description: "Login store not configured" }),
+          { status: 500, headers: { "Content-Type": "application/json" } }
+        );
       }
 
       const pathname = url.pathname;
@@ -1075,6 +1090,22 @@ function renderSiteRoutingLandingPage(
 // auth, so there is no Umbraco to ask. A version-gated collection counts its
 // oldest (no-version) variant here; the real per-request set is resolved in
 // `createPerRequestServer`, which fetches the connected version.
+//
+// Some collections (e.g. permission-filtered ones in `@umbraco-cms/mcp-dev`)
+// read `user.allowedSections` and throw when there is no user. `safeToolCount`
+// catches that and reports `toolCount: null` ("unknown") for that collection
+// instead of letting the whole `/info` response 500. The JSON shape is
+// otherwise unchanged.
+
+type InfoCollection = HostedMcpServerOptions["collections"][number];
+
+function safeToolCount(c: InfoCollection): number | null {
+  try {
+    return c.tools(undefined).length;
+  } catch {
+    return null;
+  }
+}
 
 function renderInfoResponse(
   options: HostedMcpServerOptions,
@@ -1089,7 +1120,7 @@ function renderInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1103,7 +1134,7 @@ function renderInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));
@@ -1126,7 +1157,7 @@ function renderMultiSiteInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1145,7 +1176,7 @@ function renderMultiSiteInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));

@@ -333,3 +333,120 @@ describe("expired sign-in round trip: Durable Object delete → wrapper 401", ()
     }
   });
 });
+
+describe("failed session start: the same request gets the 401", () => {
+  /** A KV backed by a Map, so the real store and delete paths agree on keys. */
+  function makeMapKv() {
+    const data = new Map<string, string>();
+    return {
+      get: jest.fn(async (key: string) => data.get(key) ?? null),
+      put: jest.fn(async (key: string, value: string) => {
+        data.set(key, value);
+      }),
+      delete: jest.fn(async (key: string) => {
+        data.delete(key);
+      }),
+    };
+  }
+
+  async function signedIn() {
+    const { storeUmbracoToken } = await import("../../auth/token-storage.js");
+    const kv = makeMapKv();
+    const { env, revokeGrant } = makeEnv(kv as unknown as ReturnType<typeof makeKv>);
+    await storeUmbracoToken(env.OAUTH_KV, TOKEN_KEY, {
+      access_token: "access",
+      refresh_token: "dead-refresh",
+      token_type: "Bearer",
+    } as Parameters<Awaited<typeof import("../../auth/token-storage.js")>["storeUmbracoToken"]>[2]);
+    return { env, kv, revokeGrant };
+  }
+
+  /** What the Durable Object does when Umbraco rejects the refresh: delete the entry, then fail. */
+  const deleteEntry = async (env: HostedMcpEnv) => {
+    const { deleteStoredUmbracoToken } = await import("../../auth/token-storage.js");
+    await deleteStoredUmbracoToken(env.OAUTH_KV, TOKEN_KEY, "dead-refresh");
+  };
+
+  let warnSpy: ReturnType<typeof jest.spyOn>;
+  beforeEach(() => {
+    warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warnSpy.mockRestore());
+
+  const expect401 = (response: Response, revokeGrant: ReturnType<typeof makeEnv>["revokeGrant"]) => {
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain(`error="invalid_token"`);
+    expect(response.headers.get("www-authenticate")).toContain(
+      `resource_metadata="https://worker.example.com/.well-known/oauth-protected-resource/at/abc"`
+    );
+    expect(revokeGrant).toHaveBeenCalledTimes(1);
+    expect(revokeGrant).toHaveBeenCalledWith("grant-1", "user-1");
+  };
+
+  it("returns 401 when the session start throws after deleting the entry", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const base = {
+      fetch: jest.fn<FetchHandler>(async (_request, sessionEnv) => {
+        await deleteEntry(sessionEnv);
+        throw new Error("UmbracoSignInUnavailableError: sign-in unavailable");
+      }),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
+
+    expect401(response, revokeGrant);
+  });
+
+  it("returns 401 instead of a 5xx when the session answers with one after deleting the entry", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const cancel = jest.fn(async () => undefined);
+    const base = {
+      fetch: jest.fn<FetchHandler>(async (_request, sessionEnv) => {
+        await deleteEntry(sessionEnv);
+        const response = new Response("internal error", { status: 500 });
+        Object.defineProperty(response, "body", { value: { cancel } });
+        return response;
+      }),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
+
+    expect401(response, revokeGrant);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows the session's error when the entry is still there (e.g. Umbraco unreachable)", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const failure = new Error("Umbraco unreachable");
+    const base = { fetch: jest.fn<FetchHandler>(async () => { throw failure; }) };
+
+    await expect(createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps())).rejects.toBe(failure);
+    expect(revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it("passes a 5xx through when the entry is still there", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const base = { fetch: jest.fn<FetchHandler>(async () => new Response("bad gateway", { status: 502 })) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe("bad gateway");
+    expect(revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it("checks the entry again only after a 5xx, not after other answers", async () => {
+    const { env, kv } = await signedIn();
+    const lookupsFor = async (status: number) => {
+      kv.get.mockClear();
+      const base = { fetch: jest.fn<FetchHandler>(async () => new Response("", { status })) };
+      await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
+      return kv.get.mock.calls.length;
+    };
+
+    const once = await lookupsFor(404);
+    expect(once).toBeGreaterThan(0);
+    expect(await lookupsFor(200)).toBe(once);
+    expect(await lookupsFor(500)).toBe(once * 2);
+  });
+});

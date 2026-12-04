@@ -262,6 +262,42 @@ describe("InProcessConnection", () => {
   });
 });
 
+describe("InProcessConnection filtering without a mode registry", () => {
+  const readCollection: ToolCollectionExport = {
+    metadata: { name: "reads", displayName: "Reads", description: "Read tools" },
+    tools: () => [
+      createToolDef({
+        name: "get-thing",
+        description: "Reads a thing",
+        inputSchema: {},
+        slices: ["read"],
+        annotations: { readOnlyHint: true },
+        handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
+      }),
+    ],
+  };
+
+  it("applies readOnly", async () => {
+    const connection = new InProcessConnection(
+      { transport: "in-process", name: "test", collections: [readCollection, writeCollection] },
+      { readOnly: true },
+    );
+
+    const { tools } = await connection.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["get-thing"]);
+  });
+
+  it("applies excludeSlices", async () => {
+    const connection = new InProcessConnection(
+      { transport: "in-process", name: "test", collections: [readCollection, writeCollection] },
+      { excludeSlices: ["create"] },
+    );
+
+    const { tools } = await connection.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["get-thing"]);
+  });
+});
+
 describe("InProcessConnection inputSchema conversion", () => {
   const listSchema = async (inputSchema: unknown) => {
     const connection = new InProcessConnection({
