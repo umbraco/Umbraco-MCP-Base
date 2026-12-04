@@ -1075,6 +1075,22 @@ function renderSiteRoutingLandingPage(
 // auth, so there is no Umbraco to ask. A version-gated collection counts its
 // oldest (no-version) variant here; the real per-request set is resolved in
 // `createPerRequestServer`, which fetches the connected version.
+//
+// Some collections (e.g. permission-filtered ones in `@umbraco-cms/mcp-dev`)
+// read `user.allowedSections` and throw when there is no user. `safeToolCount`
+// catches that and reports `toolCount: null` ("unknown") for that collection
+// instead of letting the whole `/info` response 500. The JSON shape is
+// otherwise unchanged.
+
+type InfoCollection = HostedMcpServerOptions["collections"][number];
+
+function safeToolCount(c: InfoCollection): number | null {
+  try {
+    return c.tools(undefined).length;
+  } catch {
+    return null;
+  }
+}
 
 function renderInfoResponse(
   options: HostedMcpServerOptions,
@@ -1089,7 +1105,7 @@ function renderInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1103,7 +1119,7 @@ function renderInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));
@@ -1126,7 +1142,7 @@ function renderMultiSiteInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1145,7 +1161,7 @@ function renderMultiSiteInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));
