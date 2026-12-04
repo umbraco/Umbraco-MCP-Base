@@ -54,7 +54,7 @@ This package provides **library code** that consumers use in their `worker.ts`. 
 - Wrapping the OAuthProvider with `createWorkerExport()` to handle URL rewriting and the landing page
 - Wiring these together with our building blocks
 - Use `McpAgent.serve()` (Streamable HTTP), NOT `.mount()` (SSE legacy alias)
-- Wrap `McpAgent.serve()` in `createSiteRoutingApiHandler()` for the OAuthProvider's `apiHandler`. When a session's Umbraco sign-in is gone, `createPerRequestServer` throws `UmbracoSignInUnavailableError` and serves no tools. Only this wrapper answers `401 invalid_token` and sends the client back to sign-in; without it the session fails every request until the outer grant expires.
+- Wrap `McpAgent.serve()` in `createSiteRoutingApiHandler()` for the OAuthProvider's `apiHandler`. When a session's Umbraco sign-in is gone, `createPerRequestServer` throws `UmbracoSignInUnavailableError` and serves no tools. Only this wrapper answers `401 invalid_token` and sends the client back to sign-in, on the same request whose failed start found the sign-in gone (it checks the stored entry again after a thrown error or 5xx); without it the session fails every request until the outer grant expires.
 - Pass `{ binding: "MCP_AGENT" }` if the DO binding name differs from the default `MCP_OBJECT`
 - Use `new_sqlite_classes` in wrangler.toml migrations (agents library requires SQLite)
 
