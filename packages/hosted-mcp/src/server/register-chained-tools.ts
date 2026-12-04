@@ -24,6 +24,7 @@ import type { AuthProps } from "../types/auth.js";
 import type { ChainedServerConsentConfig } from "./worker-entry.js";
 import { createFetchClientFromKV } from "../http/umbraco-fetch-client.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { loginStoreEnvForSession } from "../auth/login-store.js";
 import { resolveChainedFilter } from "./chained-filter.js";
 import { fetchCurrentUser } from "./current-user.js";
 import {
@@ -75,9 +76,12 @@ export interface RegisterChainedToolsOptions {
 export async function registerChainedTools(
   options: RegisterChainedToolsOptions,
 ): Promise<number> {
-  const { server, env, props, chainedServer, fetchUser = true } = options;
+  const { server, props, chainedServer, fetchUser = true } = options;
 
   try {
+    // The session's login store, as `createPerRequestServer` chose it.
+    const env = loginStoreEnvForSession(options.env, props);
+
     // Fetch the real authenticated user for chained tool filtering. When the
     // user can't be fetched, tools see a user with no sections or groups (as
     // on the main server), so tools that gate on permissions stay hidden.

@@ -13,6 +13,7 @@ import type { SiteConfig, SiteRoutingConfig } from "../types/multi-site.js";
 import type { AuthProps } from "../types/auth.js";
 import { buildPrefixRegex, extractSiteIdFromPath } from "./path-prefix.js";
 import { getStoredUmbracoToken } from "../auth/token-storage.js";
+import { isRouterHost } from "../auth/login-store.js";
 import { constantTimeEqual } from "../crypto/constant-time.js";
 import { resourceMetadataUrlFor } from "../server/resource-metadata.js";
 import { hashWithKey, siteRef } from "../telemetry/request-telemetry.js";
@@ -137,6 +138,9 @@ export function createSiteRoutingApiHandler(
   const internalPath = options.internalPath ?? "/mcp";
   return {
     async fetch(request, env, ctx) {
+      // Tell the MCP session which login store this request's login is in.
+      markRouterRequest(request, env, ctx);
+
       // Before the rewrite: the 401's `resource_metadata` must be built from
       // the URL OAuthProvider saw, exactly as on its own 401s.
       const expired = await rejectIfUmbracoSignInGone(request, env, ctx);
@@ -159,6 +163,18 @@ export function createSiteRoutingApiHandler(
       );
     },
   };
+}
+
+/**
+ * Sets `props.viaRouter` from the request's host, so the MCP session (which
+ * only sees its own bindings) uses the same login store as this request (see
+ * `auth/login-store.ts`). Always overwritten, never taken from the grant.
+ * Runs before the `/at/<alias>/` rewrite, which keeps the host anyway.
+ */
+function markRouterRequest(request: Request, env: HostedMcpEnv, ctx: ExecutionContext): void {
+  const holder = ctx as { props?: unknown };
+  if (!holder.props || typeof holder.props !== "object") return;
+  holder.props = { ...(holder.props as Record<string, unknown>), viaRouter: isRouterHost(request, env) };
 }
 
 // ============================================================================

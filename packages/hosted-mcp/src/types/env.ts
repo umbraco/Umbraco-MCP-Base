@@ -93,6 +93,21 @@ export interface HostedMcpEnv {
   /** KV namespace for encrypted token storage */
   OAUTH_KV: KVNamespace;
 
+  // Router (optional, see `auth/login-store.ts`)
+  /**
+   * The login store shared with a router Worker and the other Workers behind
+   * it. Used instead of `OAUTH_KV` for requests on a `ROUTER_HOSTS` host.
+   * Required when `ROUTER_HOSTS` is set: such requests fail without it.
+   */
+  OAUTH_KV_SHARED?: KVNamespace;
+  /**
+   * Comma-separated router hostnames (`host` or `host:port`, as in
+   * `URL.host`). Requests arriving on one of them use `OAUTH_KV_SHARED`;
+   * every other request uses `OAUTH_KV`. Unset or empty: no router, and the
+   * Worker behaves as before.
+   */
+  ROUTER_HOSTS?: string;
+
   // Durable Objects
   /** Durable Object namespace for stateful MCP sessions */
   MCP_AGENT: DurableObjectNamespace;
