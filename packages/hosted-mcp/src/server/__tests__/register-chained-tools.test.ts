@@ -370,57 +370,42 @@ describe("registerChainedTools", () => {
     expect(count).toBe(2);
   });
 
-  describe("login store", () => {
-    const ownStore = { name: "own" } as unknown as KVNamespace;
-    const routerStore = { name: "router" } as unknown as KVNamespace;
-    const envWithStores = (): HostedMcpEnv =>
-      ({ ...createMockEnv(), OAUTH_KV: ownStore, OAUTH_KV_SHARED: routerStore }) as HostedMcpEnv;
-
-    const storeUsedForUser = async () => {
-      const { createFetchClientFromKV } = await import("../../http/umbraco-fetch-client.js");
-      const calls = (createFetchClientFromKV as jest.Mock).mock.calls;
-      expect(calls).toHaveLength(1);
-      return (calls[0][0] as HostedMcpEnv).OAUTH_KV;
-    };
-
-    it("reads the user from the router's store for a session started through a router host", async () => {
-      await registerChainedTools({
-        server: createMockServer() as any,
-        env: envWithStores(),
-        props: createMockProps({ viaRouter: true }),
-        chainedServer,
-      });
-
-      expect(await storeUsedForUser()).toBe(routerStore);
-    });
-
-    it("reads the user from the Worker's own store otherwise", async () => {
-      await registerChainedTools({
-        server: createMockServer() as any,
-        env: envWithStores(),
-        props: createMockProps({ viaRouter: false }),
-        chainedServer,
-      });
-
-      expect(await storeUsedForUser()).toBe(ownStore);
-    });
-
-    it("registers nothing when a router session has no router store bound", async () => {
-      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  describe("behind a router", () => {
+    it("registers nothing, and reads nothing, for a session started through a router host", async () => {
+      const server = createMockServer();
+      const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
       try {
         const count = await registerChainedTools({
-          server: createMockServer() as any,
-          env: { ...createMockEnv(), OAUTH_KV: ownStore } as HostedMcpEnv,
+          server: server as any,
+          env: createMockEnv(),
           props: createMockProps({ viaRouter: true }),
           chainedServer,
         });
 
         expect(count).toBe(0);
+        expect(server.registerTool).not.toHaveBeenCalled();
         const { createFetchClientFromKV } = await import("../../http/umbraco-fetch-client.js");
         expect(createFetchClientFromKV).not.toHaveBeenCalled();
+        expect(String(logSpy.mock.calls[0]?.[0])).toContain("not chaining demo tools");
       } finally {
-        errorSpy.mockRestore();
+        logSpy.mockRestore();
       }
+    });
+
+    it("still chains for a session on the Worker's own address, using its own store", async () => {
+      const ownStore = { name: "own" } as unknown as KVNamespace;
+      const env = { ...createMockEnv(), OAUTH_KV: ownStore, OAUTH_KV_SHARED: {} as KVNamespace } as HostedMcpEnv;
+
+      const count = await registerChainedTools({
+        server: createMockServer() as any,
+        env,
+        props: createMockProps({ viaRouter: false }),
+        chainedServer,
+      });
+
+      expect(count).toBe(2);
+      const { createFetchClientFromKV } = await import("../../http/umbraco-fetch-client.js");
+      expect(((createFetchClientFromKV as jest.Mock).mock.calls[0][0] as HostedMcpEnv).OAUTH_KV).toBe(ownStore);
     });
   });
 });

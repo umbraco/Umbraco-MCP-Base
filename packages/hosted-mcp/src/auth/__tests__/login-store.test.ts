@@ -12,6 +12,7 @@ import type { HostedMcpEnv } from "../../types/env.js";
 import type { AuthProps } from "../../types/auth.js";
 import {
   isRouterHost,
+  isRouterSession,
   loginStoreEnvForRequest,
   loginStoreEnvForSession,
   RouterLoginStoreUnboundError,
@@ -117,6 +118,13 @@ describe("loginStoreEnvForRequest / loginStoreEnvForSession", () => {
   it("only accepts viaRouter === true", () => {
     const { env } = makeEnv();
     expect(loginStoreEnvForSession(env, { viaRouter: "true" } as unknown as Partial<AuthProps>)).toBe(env);
+  });
+
+  it("isRouterSession reads the same mark", () => {
+    expect(isRouterSession({ viaRouter: true })).toBe(true);
+    expect(isRouterSession({ viaRouter: false })).toBe(false);
+    expect(isRouterSession(undefined)).toBe(false);
+    expect(isRouterSession({ viaRouter: "true" } as unknown as Partial<AuthProps>)).toBe(false);
   });
 });
 
