@@ -53,6 +53,7 @@ import {
 } from "./create-server.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
 import { loginStoreEnvForRequest, RouterLoginStoreUnboundError } from "../auth/login-store.js";
+import { warnOnOAuthProviderMismatch } from "../auth/oauth-provider-version.js";
 
 /**
  * Configuration for a chained MCP server's consent screen integration.
@@ -383,6 +384,7 @@ export function createWorkerExport(
       // Requests on a router host use the router's login store for
       // everything below: tenant OAuth, OAuthProvider's token checks and
       // helpers, and sign-in (see `auth/login-store.ts`).
+      const ownEnv = env;
       try {
         env = loginStoreEnvForRequest(request, env);
       } catch (error) {
@@ -392,6 +394,11 @@ export function createWorkerExport(
           JSON.stringify({ error: "server_error", error_description: "Login store not configured" }),
           { status: 500, headers: { "Content-Type": "application/json" } }
         );
+      }
+      // Router requests read the router's logins with this Worker's copy of
+      // the OAuth library: warn if that copy can't share the router's format.
+      if (env !== ownEnv) {
+        await warnOnOAuthProviderMismatch(env.OAUTH_KV, options.name);
       }
 
       const pathname = url.pathname;

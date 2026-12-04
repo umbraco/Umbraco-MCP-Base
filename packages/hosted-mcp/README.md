@@ -230,6 +230,8 @@ Requests on a `ROUTER_HOSTS` host use `OAUTH_KV_SHARED`, and every other request
 
 Behind a router, `registerChainedTools` registers nothing: the router's CMS editor Worker already serves the CMS tools, so a product Worker that chained them too would list each one twice. The same Worker on its own address still chains them. To skip loading the chained server's collections as well, check `isRouterSession(this.props)` before loading them.
 
+Every Worker behind a router reads the same login records with its own bundled copy of `@cloudflare/workers-oauth-provider` (a peer dependency of this package, `^0.8.0`). The router records its version in the shared store with `writeOAuthProviderMarker(env.OAUTH_KV_SHARED, "<router name>")`. On router requests, each Worker compares its own version with that marker, reading it at most once every five minutes, and logs a warning on every request while they can't share records (a different major, or for 0.x a different minor). The warning names the Worker and both versions. It never blocks a request. Until a router writes the marker, Workers skip the check.
+
 This needs `createWorkerExport` and `createSiteRoutingApiHandler`: the first picks the store for the request, and the second tells the MCP session which store it is.
 
 ### E2E testing helpers (MCP Inspector)

@@ -63,6 +63,18 @@ export {
 // (`registerChainedTools` registers nothing for one).
 export { isRouterSession } from "./auth/login-store.js";
 
+// Behind a router: the OAuth provider version marker in the router's login
+// store. The router writes it; Workers warn when their bundled version can't
+// share the router's login records.
+export {
+  OAUTH_PROVIDER_MARKER_KEY,
+  BUNDLED_OAUTH_PROVIDER_VERSION,
+  areOAuthProviderVersionsCompatible,
+  writeOAuthProviderMarker,
+  warnOnOAuthProviderMismatch,
+  type OAuthProviderMarker,
+} from "./auth/oauth-provider-version.js";
+
 // ============================================================================
 // Telemetry
 // ============================================================================

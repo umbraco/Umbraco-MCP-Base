@@ -70,6 +70,7 @@ src/
 ├── auth/
 │   ├── consent.ts              # Per-client consent screen with tool selection
 │   ├── login-store.ts          # Login store by request host (OAUTH_KV vs a router's OAUTH_KV_SHARED)
+│   ├── oauth-provider-version.ts # Router's OAuth provider version marker + mismatch warning
 │   ├── token-storage.ts        # KV state management + Umbraco token storage/refresh
 │   └── umbraco-handler.ts      # OAuth flow handlers (authorize, callback, consent parsing)
 ├── config/
@@ -107,4 +108,5 @@ The package implements the MCP Authorization spec's Third-Party Authorization Fl
 - Under site routing the tenant client binding is checked against the client id the OAuth provider itself will use: the query string at `/authorize`, HTTP Basic or the form body at `/token`.
 - Client registration requests are capped at 16 KB. The Worker does not rate-limit registration: Cloudflare's Workers Rate Limiting binding is approximate and did not hold a limit in testing, so a rate limit belongs in front of the Worker (for example a WAF rule)
 - Behind a router (`auth/login-store.ts`): a request on a `ROUTER_HOSTS` host uses `OAUTH_KV_SHARED` instead of `OAUTH_KV`. `createWorkerExport` swaps the store for the request; `createSiteRoutingApiHandler` always overwrites `props.viaRouter` from the host, and `createPerRequestServer` swaps the session's store from it. `registerChainedTools` registers nothing for such a session: behind a router the editor Worker already serves the CMS tools. The swapped env must never keep `OAUTH_PROVIDER`: OAuthProvider caches its helpers on the env, bound to that env's `OAUTH_KV`, so a copied helper would use the wrong store. A router host without `OAUTH_KV_SHARED` fails rather than falling back to the Worker's own store
+- On router requests `createWorkerExport` compares the Worker's bundled `@cloudflare/workers-oauth-provider` version with the router's `meta:oauth-provider` marker (`auth/oauth-provider-version.ts`) and logs a warning while they're incompatible; it never blocks. The version comes from importing the provider's `package.json`, which must stay external in `tsup.config.ts` (so each Worker's bundler resolves its own copy) and keep its `with { type: "json" }` attribute in the build output (Node refuses the import without it)
 - MCP sessions are bound to the sign-in that started them: `createSiteRoutingApiHandler` hands the client `<session id>.<tag>` (an HMAC keyed by the sign-in's token key) and refuses any request whose tag doesn't match the caller's own sign-in

@@ -11,6 +11,11 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   target: "es2022",
+  // Keep `with { type: "json" }` on the external provider package.json import
+  // (auth/oauth-provider-version.ts): Node refuses a JSON import without it.
+  esbuildOptions(options) {
+    options.supported = { ...options.supported, "import-attributes": true };
+  },
   external: [
     "@cloudflare/agents",
     "@cloudflare/workers-oauth-provider",
