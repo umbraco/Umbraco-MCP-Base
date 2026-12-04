@@ -18,6 +18,14 @@ export interface InspectorPorts {
   proxy: number;
 }
 
+/**
+ * The MCP Inspector release these helpers are pinned to and verified against.
+ * 2.x never prints the "up and running" line and 1.0.7 loses its proxy settings
+ * after the OAuth callback, so the version is pinned rather than left to npx.
+ */
+export const SUPPORTED_INSPECTOR_VERSION = "1.0.1";
+export const INSPECTOR_PACKAGE = `@modelcontextprotocol/inspector@${SUPPORTED_INSPECTOR_VERSION}`;
+
 const DEFAULT_PORTS: InspectorPorts = { client: 6274, proxy: 6277 };
 
 export async function startInspector(
@@ -32,7 +40,7 @@ export async function startInspector(
 
     const proc = spawn(
       "npx",
-      ["@modelcontextprotocol/inspector"],
+      [INSPECTOR_PACKAGE],
       {
         cwd: process.cwd(),
         stdio: ["ignore", "pipe", "pipe"],

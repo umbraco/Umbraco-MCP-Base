@@ -29,6 +29,8 @@ After every change:
 
 E2E tests (`npm run test:e2e`) are run manually — they require a running Umbraco instance and Worker.
 
+E2E testing helpers (`src/testing/`) drive the MCP Inspector, pinned to 1.0.1 via `SUPPORTED_INSPECTOR_VERSION` in `inspector.ts` (2.x and 1.0.7 break the helpers). Do not unpin or bump without verifying the E2E flow. Connection checks must use `getByText(..., { exact: true })` so "Disconnected" never matches "Connected".
+
 ## Architecture
 
 This package provides **library code** that consumers use in their `worker.ts`. The actual Worker entry point is defined by the consumer because it uses Wrangler virtual modules (`agents/mcp`, `@cloudflare/workers-oauth-provider`) that are only available at wrangler build time.

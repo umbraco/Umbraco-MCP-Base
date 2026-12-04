@@ -211,6 +211,10 @@ A single Worker can serve multiple Umbraco instances. All sites share a single M
 
 See [Multi-Site Deployments](https://docs.umbraco.com/umbraco-in-ai/mcp/base-mcp/hosted-mcp/multi-site) for setup instructions, route structure, and security details.
 
+### E2E testing helpers (MCP Inspector)
+
+`@umbraco-cms/mcp-hosted/testing` also exports Playwright helpers (`startInspector`, `connectInspector`, `getToolNames`, ...) that drive the MCP Inspector. `startInspector` runs `npx @modelcontextprotocol/inspector@1.0.1`; `SUPPORTED_INSPECTOR_VERSION` and `INSPECTOR_PACKAGE` expose the pin. 1.0.1 is the release the helpers are verified against: 2.x never prints its "up and running" line and 1.0.7 loses its proxy settings after the OAuth callback. Newer Inspector releases (1.0.7, 2.x) are not supported.
+
 ### Session isolation check
 
 A Cloudflare isolate can host several Durable Objects (MCP sessions) of the same class, and they share module scope. Per-session values (tokens, clients, token keys, server references) must therefore come from the SDK's per-request accessors (`UmbracoManagementClient`, `getApiClient()`, `getServerRef()`, `getSessionUmbracoAuth()`), never from a module-level variable.
