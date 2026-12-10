@@ -127,11 +127,11 @@ describe("confirmAction", () => {
     });
 
     it("uses elicitInput when client advertises elicitation.form", async () => {
-      const elicitInput = jest.fn<any>().mockResolvedValue({
+      const elicitInput = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
         action: "accept",
         content: { confirm: true },
       });
-      const request = jest.fn<any>();
+      const request = jest.fn<(...args: any[]) => Promise<any>>();
       setServerRef({
         elicitInput,
         request,
@@ -146,8 +146,8 @@ describe("confirmAction", () => {
     });
 
     it("falls back to bare elicitation/create when client advertises elicitation but not form", async () => {
-      const elicitInput = jest.fn<any>();
-      const request = jest.fn<any>().mockResolvedValue({
+      const elicitInput = jest.fn<(...args: any[]) => Promise<any>>();
+      const request = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
         action: "accept",
         content: { confirm: true },
       });
@@ -196,7 +196,7 @@ describe("confirmAction", () => {
     });
 
     it("returns false when basic elicitation is declined", async () => {
-      const request = jest.fn<any>().mockResolvedValue({
+      const request = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
         action: "decline",
         content: {},
       });
@@ -212,7 +212,7 @@ describe("confirmAction", () => {
     });
 
     it("returns false when basic elicitation accepts but confirm is false", async () => {
-      const request = jest.fn<any>().mockResolvedValue({
+      const request = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
         action: "accept",
         content: { confirm: false },
       });
@@ -228,8 +228,8 @@ describe("confirmAction", () => {
     });
 
     it("throws ElicitationUnsupportedError when client advertises no elicitation capability", async () => {
-      const elicitInput = jest.fn<any>();
-      const request = jest.fn<any>();
+      const elicitInput = jest.fn<(...args: any[]) => Promise<any>>();
+      const request = jest.fn<(...args: any[]) => Promise<any>>();
       setServerRef({
         elicitInput,
         request,
@@ -243,7 +243,7 @@ describe("confirmAction", () => {
     });
 
     it("throws ElicitationUnsupportedError when getClientCapabilities returns null", async () => {
-      const elicitInput = jest.fn<any>();
+      const elicitInput = jest.fn<(...args: any[]) => Promise<any>>();
       setServerRef({
         elicitInput,
         request: jest.fn(),
@@ -267,7 +267,7 @@ describe("confirmAction", () => {
 
     it("throws ConfirmationTimeoutError on the form-capability path", async () => {
       setServerRef({
-        elicitInput: jest.fn<any>().mockRejectedValue(timeout),
+        elicitInput: jest.fn<(...args: any[]) => Promise<any>>().mockRejectedValue(timeout),
         getClientCapabilities: () => ({ elicitation: { form: {} } }),
       } as any);
 
@@ -278,7 +278,7 @@ describe("confirmAction", () => {
     it("throws ConfirmationTimeoutError on the base path", async () => {
       setServerRef({
         elicitInput: jest.fn(),
-        request: jest.fn<any>().mockRejectedValue(timeout),
+        request: jest.fn<(...args: any[]) => Promise<any>>().mockRejectedValue(timeout),
         getClientCapabilities: () => ({ elicitation: {} }),
       } as any);
 

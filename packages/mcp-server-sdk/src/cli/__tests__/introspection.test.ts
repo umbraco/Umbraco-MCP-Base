@@ -44,8 +44,14 @@ describe("toolToJsonSchema", () => {
     expect(schema.required).not.toContain("limit");
   });
 
-  it("represents nullable as anyOf with a null branch", () => {
-    expect(schema.properties.parent.anyOf).toContainEqual({ type: "null" });
+  it("represents nullable with a null type", () => {
+    // Zod emits `type: [T, "null"]` for a bare nullable primitive and an
+    // `anyOf` with a null branch otherwise (e.g. when described); accept both.
+    const parent = schema.properties.parent;
+    const allowsNull =
+      (Array.isArray(parent.type) && parent.type.includes("null")) ||
+      (Array.isArray(parent.anyOf) && parent.anyOf.some((b: any) => b.type === "null"));
+    expect(allowsNull).toBe(true);
   });
 
   it("maps records to objects", () => {
@@ -106,7 +112,9 @@ describe("generateContextFile parameter types", () => {
     const out = generateContextFile([
       collectionOf({
         root: Node,
-        both: z.intersection(z.object({ a: z.string() }), z.object({ b: z.string() })),
+        // Zod merges an intersection of two plain objects into one object, so
+        // intersect with a record to keep the `allOf` this test needs.
+        both: z.intersection(z.object({ a: z.string() }), z.record(z.string(), z.string())),
         kind: z.literal("folder"),
       }),
     ]);
