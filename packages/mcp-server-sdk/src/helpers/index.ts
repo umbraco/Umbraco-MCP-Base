@@ -100,6 +100,7 @@ export {
 // Strict JSON Schema (draft 2020-12) tool schemas — works around an
 // upstream @modelcontextprotocol/sdk bug that always advertises draft-7
 export { useDraft202012ToolSchemas } from "./strict-json-schema-tools.js";
+export { useInputValidationTelemetry } from "../telemetry/input-validation-telemetry.js";
 
 // Elicitation helpers
 export {

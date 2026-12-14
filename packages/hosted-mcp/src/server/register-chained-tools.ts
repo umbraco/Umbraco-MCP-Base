@@ -14,6 +14,7 @@ import {
   discoverProxiedTools,
   createProxyHandler,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   jsonSchemaObjectToZodObject,
   runWithRequestContext,
   UMBRACO_VERSION_CONTEXT_KEY,
@@ -171,6 +172,11 @@ export async function registerChainedTools(
     // didn't exist yet), but chained tools registered here bring the
     // total above zero. Safe to call more than once on the same server.
     useDraft202012ToolSchemas(server);
+    // Chained tools' arguments are checked against the Zod schema built
+    // above, by the MCP SDK, before the proxy runs. A no-op when
+    // `createPerRequestServer` already instrumented this server (with the
+    // request's tenant/region); covers a server it didn't build.
+    useInputValidationTelemetry(server);
 
     return proxiedTools.length;
   } catch (error) {
