@@ -120,6 +120,14 @@ jobs:
       - name: Skills plugin script tests
         run: npm test -w plugins/umbraco-mcp-skills
 
+      # Standalone package (not a workspace): the runner behind the reusable
+      # smoke-published-mcp.yml that the MCP repos call.
+      - name: Published-smoke runner tests
+        working-directory: tests/published-smoke
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
       - name: Template tool handler tests
         run: npm run test:template
         env:
