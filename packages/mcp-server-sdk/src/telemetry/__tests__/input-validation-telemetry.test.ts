@@ -251,6 +251,34 @@ describe("useInputValidationTelemetry", () => {
     }
   });
 
+  it("does not classify a throwing schema (server bug) as input_validation_error", async () => {
+    const server = new McpServer({ name: "test-server", version: "1.0.0" });
+    server.registerTool(
+      "buggy",
+      {
+        description: "Schema whose refine throws",
+        inputSchema: {
+          x: z.string().refine(() => {
+            throw new TypeError("bug in refine");
+          }),
+        },
+      },
+      async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
+    );
+    useInputValidationTelemetry(server);
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const result = await client.callTool({ name: "buggy", arguments: { x: "a" } });
+      expect(result.isError).toBe(true);
+      expect(rejectionSpans()).toHaveLength(0);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
   it("guard: the MCP SDK still validates tool input through McpServer.validateToolInput", async () => {
     // If this fails, the SDK renamed or removed the private method this
     // helper overrides; see the v2 note in input-validation-telemetry.ts.

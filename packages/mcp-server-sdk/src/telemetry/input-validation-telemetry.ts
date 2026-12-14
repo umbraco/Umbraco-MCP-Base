@@ -35,6 +35,7 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import {
   normalizeObjectSchema,
   safeParseAsync,
@@ -326,9 +327,7 @@ export function useInputValidationTelemetry(
     return;
   }
 
-  const carried = Object.isFrozen(requestTelemetry)
-    ? (requestTelemetry as Readonly<RequestTelemetryContext> | undefined)
-    : prepareRequestTelemetryContext(requestTelemetry);
+  const carried = prepareRequestTelemetryContext(requestTelemetry);
 
   internals.validateToolInput = async function validateToolInputWithTelemetry(
     this: unknown,
@@ -339,11 +338,26 @@ export function useInputValidationTelemetry(
     try {
       return await original.call(this, tool, args, toolName);
     } catch (error) {
-      await recordRejection(tool, args, toolName, carried);
+      // Only the SDK's own schema rejection (`McpError(InvalidParams, …)`) is
+      // a client-side outcome. Anything else — e.g. a schema transform/refine
+      // that throws — is a server bug and must not be counted as one.
+      // Compared by code, not `instanceof`, so a duplicate SDK copy in the
+      // consumer's node_modules can't silently disable the span.
+      if (isInvalidParamsError(error)) {
+        await recordRejection(tool, args, toolName, carried);
+      }
       // The SDK's own error, untouched: its handler turns it into the same
       // result text it always has.
       throw error;
     }
   };
   instrumentedServers.add(server);
+}
+
+function isInvalidParamsError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === ErrorCode.InvalidParams
+  );
 }
