@@ -59,7 +59,11 @@ A floor catches a collection that silently fails to register, without tripping o
 
 ### Secrets
 
-Each Umbraco major needs a test site with an API user. Its user group needs access to the Content, Forms, Automate and Engage sections; without the Automate section, its API returns 403. On the `mcp-test-v17/18/19` Cloud sites this is the `MCP smoke test` group: those four sections, all languages and documents, and only the Read permissions (documents, elements where the site has a Library, and each Engage area). Its API user is also called `MCP smoke test`. Set these as `umbraco` org secrets, so every caller gets them through `secrets: inherit`:
+Each Umbraco major needs a test site with an API user. Its user group needs access to the Content, Forms, Automate and Engage sections; without the Automate section, its API returns 403. On the `mcp-test-v17/18/19` Cloud sites this is the `MCP smoke test` group: those four sections, all languages and documents, and only the Read permissions (documents, elements where the site has a Library, and each Engage area). Its API user is also called `MCP smoke test`, with client ID `umbraco-back-office-mcp-smoke-v<major>`.
+
+Set these as repository secrets in each caller repo (Settings → Secrets and variables → Actions; push access is enough). The caller passes them on with `secrets: inherit`. Org secrets would work too, but they need an org admin.
+
+The five MCP repos have them as of 14-12-2026:
 
 ```
 SMOKE_BASE_URL_17    SMOKE_CLIENT_ID_17    SMOKE_CLIENT_SECRET_17
