@@ -53,6 +53,7 @@ A floor catches a collection that silently fails to register, without tripping o
   - If that push tagged a new `v<version>`, it waits for that version to appear on npm, then tests it. The npm publish runs in Azure DevOps after the GitHub release, so the wait is needed.
   - If the version never appears within `wait-minutes` (default 45), the run fails. That also catches a broken publish.
   - A push that released nothing is a no-op.
+  - `workflows: [release-tag]` matches the workflow's `name:`, not its file name. If your repo names it something else (Base names it `Tag release`), change the list to match, or the after-release run never starts and nothing reports it.
   - It doesn't use `on: release`, because `release-tag` creates releases with `GITHUB_TOKEN`, and events made with that token don't start other workflows.
 - **Daily at 06:30 UTC.** It tests every `lts-<N>` / `sts-<N>` dist-tag, plus `latest`, plus the higher of `rc` / `beta` while it's ahead of `latest`. An `lts-<N>` or `sts-<N>` tag on a different major fails the run.
 - **Manually,** with `workflow_dispatch`.
