@@ -117,10 +117,8 @@ function clean(value) {
 
 /**
  * Pull a listing out of a tool result: structuredContent, or JSON in the
- * first text block; an array or an object with `items[]`. Same contract as
- * the hosted health check (Umbraco-Cloud-MCP-Infrastructure health-check/src/check.ts),
- * so both checks prove the same thing. An empty listing is fine: the test
- * sites are blank instances.
+ * first text block; an array or an object with `items[]`. An empty listing
+ * is fine: the test sites are blank instances.
  *
  * @returns {unknown[]}
  */

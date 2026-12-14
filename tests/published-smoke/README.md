@@ -2,7 +2,7 @@
 
 A smoke test for the **published** Umbraco MCP npm packages: the thing customers actually run with `npx`.
 
-The integration tests in each MCP repo run from source. The hosted health check in `Umbraco-Cloud-MCP-Infrastructure` covers the Cloudflare workers. This test covers the published tarball, which neither of those runs. It catches:
+The integration tests in each MCP repo run from source, and the hosted MCP has its own checks. This test covers the published tarball, which none of those run. It catches:
 - a bundle that doesn't load;
 - a broken `bin`;
 - a missing `files` entry;
@@ -30,8 +30,6 @@ It is deterministic and read-only: no LLM is involved, and nothing is written to
 | Umbraco-Forms-MCP-Dev | `@umbraco-forms/mcp` | `list-forms` | 60 |
 | Umbraco-Automate-MCP-Dev | `@umbraco-automate/mcp` | `list-catalogue-triggers` | 30 |
 | Umbraco-Engage-MCP-Dev | `@umbraco-engage/mcp` | `get-persona-all` | 70 |
-
-The probe tools are the same ones the hosted health check uses (`PRODUCT_PROBE_TOOLS` in the infra repo's `health-check/src/check.ts`), so both checks prove the same thing.
 
 The `min-tools` floors are at most half of the lowest count the smoke test's API user saw on the v17/v18/v19 test sites on 14-12-2026:
 
