@@ -226,68 +226,85 @@ export function summarizeInputIssues(schema: unknown, issues: readonly unknown[]
 /**
  * Re-runs the SDK's own parse (same normalisation, same compat layer) to get
  * the Zod issues. Failure path only; never throws.
+ *
+ * `args` is parsed exactly as the SDK received it — no `?? {}` — so a call
+ * with no `arguments` reports the same issue the SDK rejected it for.
  */
-async function errorTitleFor(tool: RegisteredToolLike, args: unknown): Promise<string | undefined> {
+async function issuesFor(
+  tool: RegisteredToolLike,
+  args: unknown,
+): Promise<{ schema: unknown; issues: readonly unknown[] } | undefined> {
   try {
     if (!tool.inputSchema) return undefined;
     const schema = (normalizeObjectSchema(tool.inputSchema as AnySchema) ?? tool.inputSchema) as AnySchema;
-    const result = await safeParseAsync(schema, args ?? {});
+    const result = await safeParseAsync(schema, args);
     if (result.success) {
       // Rejected before the schema ran (the SDK's element-count limit, say).
       return undefined;
     }
     const issues = (result.error as { issues?: unknown } | undefined)?.issues;
-    return Array.isArray(issues) ? summarizeInputIssues(schema, issues) : undefined;
+    return Array.isArray(issues) ? { schema, issues } : undefined;
   } catch {
     return undefined;
   }
 }
 
-function spanAttributes(
-  tool: RegisteredToolLike,
-  toolName: string,
-  carried: Readonly<RequestTelemetryContext> | undefined,
-): SpanAttributes {
+/** What a rejection span needs to know about the rejected call. */
+export interface InputValidationRejection {
+  toolName: string;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  slices?: readonly string[];
+  collection?: string;
+  /** The schema the issues were produced against, for path sanitising. */
+  schema?: unknown;
+  /** The failed parse's Zod issues. Only `path` and `code` are read. */
+  issues?: readonly unknown[];
+  /** A carrier holding the request's telemetry/version values, read like a tool call's `context`. */
+  context?: unknown;
+}
+
+function spanAttributes(rejection: InputValidationRejection): SpanAttributes {
   const attributes: SpanAttributes = {
     [TelemetryAttributes.MCP_METHOD_NAME]: TOOLS_CALL_METHOD,
-    [TelemetryAttributes.GEN_AI_TOOL_NAME]: toolName,
-    [TelemetryAttributes.READ_ONLY]: tool.annotations?.readOnlyHint === true,
-    [TelemetryAttributes.DESTRUCTIVE]: tool.annotations?.destructiveHint === true,
+    [TelemetryAttributes.GEN_AI_TOOL_NAME]: rejection.toolName,
+    [TelemetryAttributes.READ_ONLY]: rejection.annotations?.readOnlyHint === true,
+    [TelemetryAttributes.DESTRUCTIVE]: rejection.annotations?.destructiveHint === true,
     [TelemetryAttributes.DRY_RUN]: isDryRunEnabled(),
   };
-  const slices = getToolSlices(toolName);
-  if (slices?.length) {
-    attributes[TelemetryAttributes.SLICES] = slices.join(",");
+  if (rejection.slices?.length) {
+    attributes[TelemetryAttributes.SLICES] = rejection.slices.join(",");
   }
-  const collection = getToolCollection(toolName);
-  if (collection) {
-    attributes[TelemetryAttributes.COLLECTION] = collection;
+  if (rejection.collection) {
+    attributes[TelemetryAttributes.COLLECTION] = rejection.collection;
   }
   // Same carrier `withTelemetry` reads, so tenant/region/login session are
   // spelled and filtered identically. There is no `extra` here, so no
   // `mcp.session.id`.
-  applyRequestTelemetryAttributes(attributes, carried ? { [TELEMETRY_CONTEXT_KEY]: carried } : undefined);
+  applyRequestTelemetryAttributes(attributes, rejection.context);
   return attributes;
 }
 
-async function recordRejection(
-  tool: RegisteredToolLike,
-  args: unknown,
-  toolName: string,
-  carried: Readonly<RequestTelemetryContext> | undefined,
-): Promise<void> {
+/**
+ * Emits one `tools/call <tool>` span with
+ * `outcome=input_validation_error` for a call whose arguments failed the
+ * tool's input schema. Shared by the `McpServer` hook below and the SDK's
+ * in-process chained connection, which validates on its own. Never throws:
+ * losing a span is acceptable, changing what the caller receives is not.
+ *
+ * Internal to the SDK; not exported from the package.
+ */
+export async function recordInputValidationRejection(rejection: InputValidationRejection): Promise<void> {
   try {
-    const attributes = spanAttributes(tool, toolName, carried);
-    const title = await errorTitleFor(tool, args);
-    await getTelemetryAdapter().startSpan(`${TOOLS_CALL_METHOD} ${toolName}`, attributes, async (span) => {
+    const attributes = spanAttributes(rejection);
+    const title = rejection.issues ? summarizeInputIssues(rejection.schema, rejection.issues) : undefined;
+    await getTelemetryAdapter().startSpan(`${TOOLS_CALL_METHOD} ${rejection.toolName}`, attributes, async (span) => {
       span.setAttribute(TelemetryAttributes.OUTCOME, INPUT_VALIDATION_OUTCOME);
       if (title !== undefined) {
         span.setAttribute(TelemetryAttributes.ERROR_TITLE, title);
       }
     });
   } catch (error) {
-    // Losing a span is acceptable; changing what the caller receives is not.
-    console.error(`[telemetry] failed to record an input-validation rejection for ${toolName}:`, error);
+    console.error(`[telemetry] failed to record an input-validation rejection for ${rejection.toolName}:`, error);
   }
 }
 
@@ -344,7 +361,16 @@ export function useInputValidationTelemetry(
       // Compared by code, not `instanceof`, so a duplicate SDK copy in the
       // consumer's node_modules can't silently disable the span.
       if (isInvalidParamsError(error)) {
-        await recordRejection(tool, args, toolName, carried);
+        const parsed = await issuesFor(tool, args);
+        await recordInputValidationRejection({
+          toolName,
+          annotations: tool.annotations,
+          slices: getToolSlices(toolName),
+          collection: getToolCollection(toolName),
+          schema: parsed?.schema,
+          issues: parsed?.issues,
+          context: carried ? { [TELEMETRY_CONTEXT_KEY]: carried } : undefined,
+        });
       }
       // The SDK's own error, untouched: its handler turns it into the same
       // result text it always has.

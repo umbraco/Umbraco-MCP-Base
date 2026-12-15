@@ -30,6 +30,7 @@ import { shouldIncludeTool } from "../tool-filtering/tool-filter.js";
 import { createCollectionConfigLoader } from "../tool-filtering/collection-config-loader.js";
 import type { McpConnection, McpInProcessServerConfig, FilterConfig } from "./types.js";
 import { getUmbracoVersion } from "../umbraco-version/request-context.js";
+import { recordInputValidationRejection } from "../telemetry/input-validation-telemetry.js";
 import {
   getActiveRequestContext,
   pickCarriedRequestContext,
@@ -105,8 +106,22 @@ export class InProcessConnection implements McpConnection {
     const rawSchema = inputSchemaOf(match.tool);
     let parsedArgs: unknown = args;
     if (rawSchema) {
-      const parsed = await toZodSchema(rawSchema).safeParseAsync(args ?? {});
+      const schema = toZodSchema(rawSchema);
+      const parsed = await schema.safeParseAsync(args ?? {});
       if (!parsed.success) {
+        // The handler never runs, so its `withTelemetry` span never opens:
+        // record the rejection here, the same way `useInputValidationTelemetry`
+        // does for a directly registered tool. Inside the caller's span, so
+        // the redactor names it `chained/call`.
+        await recordInputValidationRejection({
+          toolName: name,
+          annotations: match.tool.annotations,
+          slices: match.tool.slices,
+          collection: match.collectionName,
+          schema,
+          issues: parsed.error.issues,
+          context: carried,
+        });
         return {
           content: [
             {
