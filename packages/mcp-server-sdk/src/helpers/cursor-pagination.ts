@@ -350,7 +350,7 @@ export function withCursorPagination<
       }
 
       // Call original handler with skip/take injected
-      const result = await (tool.handler as Function)(
+      const result = await (tool.handler as (...args: any[]) => any)(
         { ...restArgs, skip: skipVal, take: takeVal },
         extra
       );

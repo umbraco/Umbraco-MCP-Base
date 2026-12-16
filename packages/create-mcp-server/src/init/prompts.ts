@@ -178,7 +178,6 @@ export async function promptFeatureChoices(
 }
 
 export async function promptPackageSelection(): Promise<string> {
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const { search } = await prompts(
       {

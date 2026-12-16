@@ -5,7 +5,7 @@
 /** Stream FormData from the `form-data` package (Node only). */
 interface StreamFormData {
   getHeaders: () => Record<string, string>;
-  pipe: Function;
+  pipe: (...args: any[]) => unknown;
   on: (event: string, listener: (...args: any[]) => void) => unknown;
   resume: () => unknown;
   destroy?: () => unknown;

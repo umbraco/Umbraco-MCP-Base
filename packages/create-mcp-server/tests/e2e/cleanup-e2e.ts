@@ -40,7 +40,7 @@ function execSql(connStr: string, sql: string): Promise<void> {
     const connection = new Connection(config as Parameters<typeof Connection>[0]);
     connection.on("connect", (err) => {
       if (err) return reject(err);
-      const request = new Request(sql, (reqErr) => { connection.close(); reqErr ? reject(reqErr) : resolve(); });
+      const request = new Request(sql, (reqErr) => { connection.close(); if (reqErr) reject(reqErr); else resolve(); });
       connection.execSql(request);
     });
     connection.connect();

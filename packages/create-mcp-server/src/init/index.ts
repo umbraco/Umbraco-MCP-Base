@@ -335,12 +335,12 @@ export async function runInit(dir?: string): Promise<void> {
     if (instanceCreated) {
       console.log(pc.dim(`  ${step++}. Start the Umbraco instance: npm run start:umbraco`));
     }
-    console.log(pc.dim(`  ${step++}. npm run build && node dist/index.js`));
+    console.log(pc.dim(`  ${step}. npm run build && node dist/index.js`));
   } else if (instanceCreated) {
     console.log(pc.dim(`  ${step++}. Start the Umbraco instance: npm run start:umbraco`));
-    console.log(pc.dim(`  ${step++}. (in a separate terminal) npx @umbraco-cms/create-umbraco-mcp-server discover`));
+    console.log(pc.dim(`  ${step}. (in a separate terminal) npx @umbraco-cms/create-umbraco-mcp-server discover`));
   } else if (selectedSwaggerUrl) {
-    console.log(pc.dim(`  ${step++}. npm run generate`));
+    console.log(pc.dim(`  ${step}. npm run generate`));
   }
   console.log();
 }

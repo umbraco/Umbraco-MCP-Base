@@ -22,7 +22,7 @@ export interface MockFs {
 }
 
 export function createMockFs(initialFiles: Record<string, string>): MockFs {
-  let files = new Map(Object.entries(initialFiles));
+  const files = new Map(Object.entries(initialFiles));
   const writtenFiles = new Map<string, string>();
   const deletedPaths = new Set<string>();
 
