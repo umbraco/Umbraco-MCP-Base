@@ -29,67 +29,6 @@ async function configureServerName(name: string) {
   return await import("../agent-runner.js");
 }
 
-/**
- * Creates an async generator that yields SDK messages for testing.
- */
-async function* createMockQueryGenerator(messages: any[]): AsyncGenerator<any> {
-  for (const message of messages) {
-    yield message;
-  }
-}
-
-/**
- * Mock SDK message factories
- */
-const mockMessages = {
-  init: (tools: string[]) => ({
-    type: "system",
-    subtype: "init",
-    tools
-  }),
-
-  assistantText: (text: string) => ({
-    type: "assistant",
-    message: {
-      content: [{ type: "text", text }]
-    }
-  }),
-
-  assistantToolUse: (name: string, input: unknown) => ({
-    type: "assistant",
-    message: {
-      content: [{ type: "tool_use", name, input }]
-    }
-  }),
-
-  assistantMixed: (blocks: Array<{ type: "text"; text: string } | { type: "tool_use"; name: string; input: unknown }>) => ({
-    type: "assistant",
-    message: { content: blocks }
-  }),
-
-  toolResult: (result: unknown) => ({
-    type: "user",
-    tool_use_result: result
-  }),
-
-  successResult: (result: string, opts?: { cost?: number; turns?: number; inputTokens?: number; outputTokens?: number }) => ({
-    type: "result",
-    subtype: "success",
-    result,
-    total_cost_usd: opts?.cost ?? 0.01,
-    num_turns: opts?.turns ?? 1,
-    usage: {
-      input_tokens: opts?.inputTokens ?? 100,
-      output_tokens: opts?.outputTokens ?? 50
-    }
-  }),
-
-  failureResult: () => ({
-    type: "result",
-    subtype: "error"
-  })
-};
-
 describe("Agent Runner Helpers", () => {
   describe("getShortToolName", () => {
     it("should strip MCP prefix from tool name", async () => {

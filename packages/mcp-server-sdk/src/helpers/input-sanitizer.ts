@@ -362,9 +362,8 @@ export function withInputSanitization<
       // tool — see tool-call-params.ts. `tool.inputSchema` is also falsy for
       // such a tool, so the sanitisation loop below never ran against `extra`
       // in practice, but the final forward did — fixed alongside it.
-      const { args, context } = resolveToolCallParams(params) as {
+      const { args } = resolveToolCallParams(params) as {
         args: Record<string, unknown> | undefined;
-        context: any;
       };
       if (args && typeof args === "object" && tool.inputSchema) {
         const schema = tool.inputSchema as Record<string, any>;

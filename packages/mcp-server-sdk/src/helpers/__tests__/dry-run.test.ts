@@ -4,7 +4,7 @@
  * Tests for the dry-run mode that intercepts mutation tools.
  */
 
-import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import { jest, describe, it, expect, afterEach } from "@jest/globals";
 
 // Use dynamic imports to get fresh module state
 async function getDryRunModule() {

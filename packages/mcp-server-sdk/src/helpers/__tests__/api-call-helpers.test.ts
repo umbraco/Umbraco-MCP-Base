@@ -572,7 +572,7 @@ describe("API Call Helpers", () => {
     });
 
     it("should reject 202 without acceptedStatusCodes", async () => {
-      const { configureApiClient, executeVoidApiCallWithOptions, UmbracoApiError } = await getApiHelpersModule();
+      const { configureApiClient, executeVoidApiCallWithOptions } = await getApiHelpersModule();
 
       const mockClient = new MockApiClient();
       configureApiClient(() => mockClient);

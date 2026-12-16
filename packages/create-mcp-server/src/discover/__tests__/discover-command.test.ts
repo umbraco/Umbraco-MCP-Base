@@ -59,7 +59,6 @@ jest.unstable_mockModule("../check-api-user.js", () => ({
 const { runDiscover } = await import("../index.js");
 
 let consoleLogSpy: ReturnType<typeof jest.spyOn>;
-let processExitSpy: ReturnType<typeof jest.spyOn>;
 let originalFetch: typeof globalThis.fetch;
 
 // Sample swagger spec
@@ -128,7 +127,7 @@ beforeEach(() => {
   originalFetch = globalThis.fetch;
   consoleLogSpy = jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  processExitSpy = jest
+  jest
     .spyOn(process, "exit")
     .mockImplementation((code?: number | string | null | undefined) => {
       throw new Error(`process.exit(${code})`);

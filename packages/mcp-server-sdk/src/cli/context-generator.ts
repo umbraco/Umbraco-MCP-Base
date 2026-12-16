@@ -5,7 +5,6 @@
  * This file can be fed to LLMs as reference documentation about available tools.
  */
 
-import { ToolDefinition } from "../types/tool-definition.js";
 import { ToolCollectionExport } from "../types/tool-collection.js";
 import { CollectionConfiguration } from "../types/collection-configuration.js";
 import { toolToJsonSchema } from "./introspection.js";

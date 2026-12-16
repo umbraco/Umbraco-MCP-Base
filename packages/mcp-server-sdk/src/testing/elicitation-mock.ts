@@ -27,7 +27,7 @@ import { setServerRef, clearServerRef } from "../helpers/server-ref.js";
  */
 export interface ElicitationMock {
   /** The underlying jest.fn() mock for elicitInput. Use for assertions. */
-  mock: ReturnType<typeof createMockFn>;
+  mock: JestMockFn;
   /** Configure mock to accept all confirmations (default). */
   acceptAll: () => void;
   /** Configure mock to reject all confirmations. */
@@ -45,11 +45,6 @@ type JestMockFn = MockFn & {
   mockResolvedValue: (value: any) => any;
   mockReset: () => any;
 };
-
-function createMockFn(): JestMockFn {
-  // This will be overridden by the caller
-  throw new Error("createMockFn should not be called directly");
-}
 
 /**
  * Set up elicitation mocking for integration tests.

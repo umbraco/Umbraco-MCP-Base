@@ -12,33 +12,6 @@ const CollectionConfigLoader = createCollectionConfigLoader({
 // Mock environment variables for testing
 const originalEnv = process.env;
 
-const mockUser = {
-  id: "test-user",
-  userName: "testuser",
-  name: "Test User",
-  email: "test@example.com",
-  userGroupKeys: [],
-  userGroupIds: [],
-  languageKeys: [],
-  languageIsoCode: "en-US",
-  languages: [],
-  hasAccessToAllLanguages: true,
-  hasAccessToSensitiveData: false,
-  startContentKeys: [],
-  startMediaKeys: [],
-  avatarUrls: [],
-  mediaStartNodeKeys: [],
-  mediaStartNodeIds: [],
-  documentStartNodeKeys: [],
-  documentStartNodeIds: [],
-  hasDocumentRootAccess: true,
-  hasMediaRootAccess: true,
-  allowedSections: ["content", "settings", "media", "members"],
-  fallbackPermissions: [],
-  permissions: [],
-  isAdmin: false
-};
-
 // Mock types based on the plan
 interface ToolCollectionMetadata {
   name: string;

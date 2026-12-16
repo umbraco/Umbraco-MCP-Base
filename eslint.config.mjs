@@ -34,7 +34,7 @@ export default defineConfig(
       // without failing the build. Tighten to "error" as usage is cleaned up.
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": [
-        "warn",
+        "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
       ],
       // `ToolDefinition<{}, ...>` is the established type for tools with no input.
@@ -43,6 +43,11 @@ export default defineConfig(
       // Input sanitizers deliberately match control characters.
       "no-control-regex": "off",
     },
+  },
+  {
+    // Ambient declarations mirror third-party signatures, generics included.
+    files: ["**/*.d.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": "off" },
   },
   {
     files: ["**/__tests__/**", "**/*.test.ts", "tests/**", "**/jest*.ts"],

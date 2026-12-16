@@ -15,7 +15,6 @@
  * ```
  */
 
-import { z } from "zod";
 import { createItemBody } from "../../../../api/generated/exampleApi.zod.js";
 import { getClient } from "../../../../api/client.js";
 
