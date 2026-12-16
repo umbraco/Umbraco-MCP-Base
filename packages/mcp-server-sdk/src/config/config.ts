@@ -229,8 +229,12 @@ async function getCliArgs(allFields: ConfigFieldDefinition[]): Promise<CliArgs> 
     // missed), fall back to env-vars-only rather than crashing.
     const yargsPath = "yargs";
     const helpersPath = "yargs/helpers";
+    // Untyped on purpose: the modules are resolved at runtime and their export
+    // shape differs between yargs majors (see below).
+    /* eslint-disable @typescript-eslint/no-explicit-any */
     let yargsModule: any;
     let helpersModule: any;
+    /* eslint-enable @typescript-eslint/no-explicit-any */
     try {
       yargsModule = await import(/* @vite-ignore */ yargsPath);
       helpersModule = await import(/* @vite-ignore */ helpersPath);

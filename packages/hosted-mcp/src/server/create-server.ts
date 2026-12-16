@@ -1080,22 +1080,23 @@ function assertStoreActive(caller: string): void {
  * @param session - This session's store values; a no-op wrapper when absent
  * @returns A callback with the same signature
  */
-export function withRequestSessionContext<Callback extends (...args: any[]) => any>(
+export function withRequestSessionContext<Callback extends (...args: never[]) => unknown>(
   callback: Callback,
   session: HostedSessionContext | undefined
 ): Callback {
   if (!session) {
     return callback;
   }
-  const enterSessionContext = function (this: unknown, ...params: any[]) {
+  const enterSessionContext = function (this: unknown, ...params: unknown[]) {
     // `extra` is `(args, extra)` with an input schema, `(extra)` without.
     // Only its carried, namespaced keys are picked.
     const extra = params[toolCallExtraIndex(params)];
     return runWithRequestContext({ ...pickCarriedRequestContext(extra), ...session }, () => {
       assertStoreActive("tool call");
-      return callback.apply(this, params);
+      return Reflect.apply(callback, this, params);
     });
-  } as Callback;
+    // Variadic and forwards every param, so it has `Callback`'s own signature.
+  } as unknown as Callback;
   // A no-op when the session has no version (the fetch failed).
   return withRequestUmbracoVersion(enterSessionContext, session[UMBRACO_VERSION_CONTEXT_KEY]);
 }
@@ -1141,7 +1142,7 @@ export function registerCollectionTools<TUser>(
   let registered = 0;
   for (const collection of collections) {
     const collectionName = collection.metadata.name;
-    const tools = collection.tools(currentUser as any, { umbracoVersion });
+    const tools = collection.tools(currentUser, { umbracoVersion });
 
     for (const tool of tools) {
       if (!shouldIncludeTool(tool, { collectionName, config: filterConfig })) {
@@ -1166,7 +1167,7 @@ export function registerCollectionTools<TUser>(
           ...(tool._meta ? { _meta: tool._meta } : {}),
         },
         withRequestTelemetryContext(
-          withRequestSessionContext(tool.handler as (...args: any[]) => any, session),
+          withRequestSessionContext(tool.handler, session),
           requestTelemetry,
         ) as ToolCallback<typeof tool.inputSchema>
       );

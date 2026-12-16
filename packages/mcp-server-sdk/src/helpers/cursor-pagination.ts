@@ -11,7 +11,20 @@
 
 import { z, type ZodRawShape, type ZodType } from "zod";
 import type { ToolDefinition } from "../types/tool-definition.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createToolResultError } from "./tool-result.js";
+import type { ToolCallbackFn } from "./tool-call-params.js";
+
+/** The zod v4 `_def` fields this module reads. Internal to zod, so every field is optional. */
+interface ZodDefLike {
+  type?: string;
+  innerType?: unknown;
+  defaultValue?: unknown;
+}
+
+function zodDefOf(schema: unknown): ZodDefLike | undefined {
+  return (schema as { _def?: ZodDefLike } | null | undefined)?._def;
+}
 
 
 // ============================================================================
@@ -62,11 +75,11 @@ const callWarned = new Set<string>();
  * then checks whether it matches the given zod v4 `_def.type` discriminator.
  */
 function isZodTypeOf(schema: unknown, typeName: string): boolean {
-  let def = (schema as any)?._def;
+  let def = zodDefOf(schema);
   while (def) {
     if (def.type === typeName) return true;
     if (!def.innerType) return false;
-    def = (def.innerType as any)?._def;
+    def = zodDefOf(def.innerType);
   }
   return false;
 }
@@ -77,7 +90,7 @@ function extractOutputShape(
 ): ZodRawShape | undefined {
   if (!outputSchema || typeof outputSchema !== "object") return undefined;
   if ("_def" in outputSchema) {
-    const zodObj = outputSchema as z.ZodObject<any>;
+    const zodObj = outputSchema as z.ZodObject<ZodRawShape>;
     return typeof zodObj.shape === "object" ? zodObj.shape : undefined;
   }
   return outputSchema as ZodRawShape;
@@ -199,8 +212,8 @@ export function computeNextCursor(
  * Extracts the default value from a Zod schema, if one is defined.
  * Handles chained schemas (e.g., z.coerce.number().default(100)).
  */
-function extractZodDefault(schema: ZodType): number | undefined {
-  const def = (schema as any)?._def;
+function extractZodDefault(schema: unknown): number | undefined {
+  const def = zodDefOf(schema);
   if (!def) return undefined;
 
   // Check for defaultValue (function or direct value)
@@ -234,7 +247,7 @@ export interface CursorPaginationOptions {
  * If Args has both `skip` and `take`, replaces them with optional `cursor`.
  * Otherwise returns Args unchanged.
  */
-export type CursorPaginatedArgs<Args> = Args extends { skip: any; take: any }
+export type CursorPaginatedArgs<Args> = Args extends { skip: unknown; take: unknown }
   ? Omit<Args, "skip" | "take"> & { cursor?: z.ZodOptional<z.ZodString> }
   : Args;
 
@@ -283,7 +296,7 @@ export function withCursorPagination<
 
   // Read the tool's explicit pageSize or extract from zod schema or fall back to default
   const toolPageSize =
-    (tool as any).pageSize ??
+    (tool as { pageSize?: number }).pageSize ??
     extractZodDefault(tool.inputSchema.take as ZodType) ??
     defaultPageSize;
 
@@ -307,20 +320,20 @@ export function withCursorPagination<
       "Cursor for the next page. Pass as the cursor parameter to fetch more results. Absent when on the last page."
     );
 
-  let newOutputSchema = tool.outputSchema;
+  let newOutputSchema: ZodRawShape | ZodType | undefined = tool.outputSchema;
   if (tool.outputSchema && typeof tool.outputSchema === "object") {
     if ("_def" in tool.outputSchema) {
       // It's a ZodType (e.g. z.object({...})) — extend it
-      const zodObj = tool.outputSchema as z.ZodObject<any>;
+      const zodObj = tool.outputSchema as z.ZodObject<ZodRawShape>;
       if (typeof zodObj.extend === "function") {
-        newOutputSchema = zodObj.extend({ nextCursor: nextCursorSchema }) as any;
+        newOutputSchema = zodObj.extend({ nextCursor: nextCursorSchema });
       }
     } else {
       // It's a ZodRawShape (plain object), add nextCursor field
       newOutputSchema = {
         ...(tool.outputSchema as ZodRawShape),
         nextCursor: nextCursorSchema,
-      } as any;
+      };
     }
   }
 
@@ -328,7 +341,7 @@ export function withCursorPagination<
     ...tool,
     inputSchema: newInputSchema,
     outputSchema: newOutputSchema,
-    handler: (async (args: any, extra: any) => {
+    handler: (async (args: Record<string, unknown>, extra: unknown) => {
       // Decode cursor or use defaults
       const { cursor, ...restArgs } = args;
       let skipVal = 0;
@@ -336,24 +349,24 @@ export function withCursorPagination<
 
       if (cursor) {
         try {
-          const state = decodeCursor(cursor);
+          const state = decodeCursor(cursor as string);
           skipVal = state.s;
           takeVal = state.t;
-        } catch (err: any) {
+        } catch (err) {
           return createToolResultError({
             type: "Error",
             title: "Invalid Cursor",
             status: 400,
-            detail: err.message,
+            detail: err instanceof Error ? err.message : String(err),
           });
         }
       }
 
       // Call original handler with skip/take injected
-      const result = await (tool.handler as (...args: any[]) => any)(
+      const result = (await (tool.handler as ToolCallbackFn)(
         { ...restArgs, skip: skipVal, take: takeVal },
         extra
-      );
+      )) as CallToolResult;
 
       // Add nextCursor to structuredContent
       if (
@@ -384,9 +397,10 @@ export function withCursorPagination<
       }
 
       // Also update the text content fallback if present
-      if (result.content?.[0]?.text) {
+      const first = result.content?.[0];
+      if (first?.type === "text" && first.text) {
         try {
-          const parsed = JSON.parse(result.content[0].text);
+          const parsed = JSON.parse(first.text);
           if (parsed && typeof parsed === "object" && typeof parsed.total === "number") {
             const nextCursor = computeNextCursor(
               skipVal,
@@ -397,7 +411,7 @@ export function withCursorPagination<
             if (nextCursor) {
               parsed.nextCursor = nextCursor;
             }
-            result.content[0].text = JSON.stringify(parsed);
+            first.text = JSON.stringify(parsed);
           }
         } catch {
           /* ignore non-JSON content */

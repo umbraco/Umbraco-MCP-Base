@@ -53,6 +53,13 @@ function initializeMockData() {
   }
 }
 
+/** Body of a mock create/update request. */
+interface MockItemInput {
+  name: string;
+  description?: string | null;
+  isActive?: boolean;
+}
+
 interface RequestConfig {
   method?: string;
   url?: string;
@@ -103,7 +110,7 @@ function handleMockRequest<T>(config: RequestConfig): HttpResponse<T> {
 
   // POST /item - Create item
   if (method === "post" && path === "/item") {
-    const body = typeof data === "string" ? JSON.parse(data) : data as any;
+    const body = (typeof data === "string" ? JSON.parse(data) : data) as MockItemInput;
     const id = uuid();
     const now = new Date().toISOString();
     const newItem: MockItem = { id, name: body.name, description: body.description || null, isActive: body.isActive ?? true, createdAt: now, updatedAt: now };
@@ -119,7 +126,7 @@ function handleMockRequest<T>(config: RequestConfig): HttpResponse<T> {
     if (!item) {
       return createMockResponse(404, { type: "https://tools.ietf.org/html/rfc7231#section-6.5.4", title: "Not Found", status: 404, detail: `Item with id '${id}' not found` } as T);
     }
-    const body = typeof data === "string" ? JSON.parse(data) : data as any;
+    const body = (typeof data === "string" ? JSON.parse(data) : data) as MockItemInput;
     const updatedItem: MockItem = { ...item, name: body.name, description: body.description ?? item.description, isActive: body.isActive ?? item.isActive, updatedAt: new Date().toISOString() };
     mockItems.set(id, updatedItem);
     return createMockResponse(200, undefined as T);
@@ -160,22 +167,26 @@ export const customInstance = async <T>(
   options?: RequestConfig
 ): Promise<HttpResponse<T> | T> => {
   const mergedConfig = { ...config, ...options };
-  const returnFullResponse = (mergedConfig as any).returnFullResponse === true;
+  const returnFullResponse = mergedConfig.returnFullResponse === true;
 
   // Mock mode for eval tests (subprocess)
   if (isMockMode()) {
     const response = handleMockRequest<T>(mergedConfig);
     if (!returnFullResponse && response.status >= 400) {
-      const error: any = new Error(`Request failed with status code ${response.status}`);
-      error.response = response;
-      error.status = response.status;
-      throw error;
+      throw Object.assign(new Error(`Request failed with status code ${response.status}`), {
+        response,
+        status: response.status,
+      });
     }
-    return returnFullResponse ? response : (response.data as any);
+    return returnFullResponse ? response : response.data;
   }
 
   // Real API mode — delegate to the SDK's UmbracoManagementClient
-  return UmbracoManagementClient<T>(mergedConfig as any, mergedConfig as any);
+  // RequestConfig marks url/method optional; every caller here sets them.
+  return UmbracoManagementClient<T>(
+    mergedConfig as Parameters<typeof UmbracoManagementClient>[0],
+    mergedConfig as Parameters<typeof UmbracoManagementClient>[1],
+  );
 };
 
 export default customInstance;
@@ -199,12 +210,12 @@ export const CAPTURE_RAW_HTTP_RESPONSE = { returnFullResponse: true };
  * This is used by the toolkit's API helpers.
  */
 export interface ExampleApiClient {
-  getItems: (params?: { skip?: number; take?: number }, options?: any) => Promise<any>;
-  getItemById: (id: string, options?: any) => Promise<any>;
-  createItem: (data: { name: string; description?: string; isActive?: boolean }, options?: any) => Promise<any>;
-  updateItem: (id: string, data: { name: string; description?: string; isActive?: boolean }, options?: any) => Promise<any>;
-  deleteItem: (id: string, options?: any) => Promise<any>;
-  searchItems: (params: { query: string; skip?: number; take?: number }, options?: any) => Promise<any>;
+  getItems: (params?: { skip?: number; take?: number }, options?: RequestConfig) => Promise<unknown>;
+  getItemById: (id: string, options?: RequestConfig) => Promise<unknown>;
+  createItem: (data: { name: string; description?: string; isActive?: boolean }, options?: RequestConfig) => Promise<unknown>;
+  updateItem: (id: string, data: { name: string; description?: string; isActive?: boolean }, options?: RequestConfig) => Promise<unknown>;
+  deleteItem: (id: string, options?: RequestConfig) => Promise<unknown>;
+  searchItems: (params: { query: string; skip?: number; take?: number }, options?: RequestConfig) => Promise<unknown>;
 }
 
 // Singleton client instance

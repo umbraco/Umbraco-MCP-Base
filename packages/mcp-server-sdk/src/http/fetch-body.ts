@@ -5,8 +5,8 @@
 /** Stream FormData from the `form-data` package (Node only). */
 interface StreamFormData {
   getHeaders: () => Record<string, string>;
-  pipe: (...args: any[]) => unknown;
-  on: (event: string, listener: (...args: any[]) => void) => unknown;
+  pipe: (...args: never[]) => unknown;
+  on: (event: string, listener: (...args: never[]) => void) => unknown;
   resume: () => unknown;
   destroy?: () => unknown;
 }
@@ -78,12 +78,12 @@ export async function buildFetchBody(
   signal?: AbortSignal,
 ): Promise<{ body?: BodyInit; skipDefaultContentType: boolean }> {
   const isWebFormData = data != null
-    && typeof (globalThis as any).FormData !== "undefined"
-    && data instanceof (globalThis as any).FormData;
+    && typeof globalThis.FormData !== "undefined"
+    && data instanceof globalThis.FormData;
   const isStreamFormData = !isWebFormData
     && data != null
-    && typeof (data as any).getHeaders === "function"
-    && typeof (data as any).pipe === "function";
+    && typeof (data as Partial<StreamFormData>).getHeaders === "function"
+    && typeof (data as Partial<StreamFormData>).pipe === "function";
   const skipDefaultContentType = isWebFormData || isStreamFormData;
 
   if (data === undefined) return { skipDefaultContentType };

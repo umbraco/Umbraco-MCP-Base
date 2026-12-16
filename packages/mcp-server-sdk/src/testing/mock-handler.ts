@@ -31,7 +31,7 @@ export function createMockRequestHandlerExtra(): RequestHandlerExtra<ServerReque
     signal: new AbortController().signal,
     requestId: "test-request-id",
     sendNotification: async () => {},
-    sendRequest: async () => ({}) as any,
+    sendRequest: async <U>() => ({}) as U,
   };
 }
 

@@ -8,7 +8,7 @@
  * Replaces ~60 lines of boilerplate that was duplicated in every worker.ts.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   createMcpClientManager,
   discoverProxiedTools,
@@ -113,7 +113,7 @@ export async function registerChainedTools(
         getServerAdminConfig(server) ?? loadWorkerConfig(env),
         props.consentChoices,
         chainedServer,
-      ) as any,
+      ),
     });
 
     manager.registerServer({
@@ -161,7 +161,7 @@ export async function registerChainedTools(
           // requires the MCP SDK to support raw JSON Schema for outputSchema,
           // or tools to define Zod outputSchema directly.
         },
-        withRequestSessionContext(handler, session) as any,
+        withRequestSessionContext(handler, session) as ToolCallback<ReturnType<typeof jsonSchemaObjectToZodObject>>,
       );
     }
 

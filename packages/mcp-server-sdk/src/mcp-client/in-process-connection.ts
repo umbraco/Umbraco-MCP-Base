@@ -22,7 +22,7 @@
  * otherwise the handler inherits the caller's store (and so its client).
  */
 
-import type { ToolDefinition } from "../types/tool-definition.js";
+import type { AnyToolDefinition } from "../types/tool-definition.js";
 import type { CollectionConfiguration } from "../types/collection-configuration.js";
 import { DEFAULT_COLLECTION_CONFIG } from "../types/collection-configuration.js";
 import { toJsonSchema, toZodSchema } from "../helpers/strict-json-schema-tools.js";
@@ -38,7 +38,7 @@ import {
 } from "../request-context/async-request-context.js";
 
 interface ResolvedTool {
-  tool: ToolDefinition<any, any, any>;
+  tool: AnyToolDefinition;
   collectionName: string;
 }
 
@@ -125,14 +125,14 @@ export class InProcessConnection implements McpConnection {
       signal: new AbortController().signal,
       requestId: "in-process",
       sendNotification: async () => {},
-      sendRequest: async () => ({}) as any,
+      sendRequest: async <U>() => ({}) as U,
     };
 
     const run = async (sessionValues: object) =>
       // Re-enter the store with the merged values so a chain made from inside
       // this handler sees them, not an outer store that may differ.
       (await runWithRequestContext({ ...sessionValues, ...carried }, () =>
-        match.tool.handler(parsedArgs as any, extra as any),
+        match.tool.handler(parsedArgs, extra),
       )) as {
         content: Array<{ type: string; text?: string }>;
         structuredContent?: unknown;
@@ -213,7 +213,7 @@ export class InProcessConnection implements McpConnection {
 }
 
 /** A tool's input schema, honouring the deprecated `schema` alias. */
-function inputSchemaOf(tool: ToolDefinition<any, any, any>): unknown {
+function inputSchemaOf(tool: AnyToolDefinition): unknown {
   return tool.inputSchema ?? tool.schema;
 }
 
