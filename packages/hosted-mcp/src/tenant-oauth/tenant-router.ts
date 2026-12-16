@@ -222,7 +222,7 @@ async function dispatchRegister(
   }
 
   const cloned = response.clone();
-  let parsed: { client_id?: unknown } = {};
+  let parsed: { client_id?: unknown };
   try {
     parsed = (await cloned.json()) as { client_id?: unknown };
   } catch {

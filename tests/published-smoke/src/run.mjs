@@ -105,7 +105,7 @@ async function smoke({ pkg, version, probeTool, minTools, creds }) {
     try {
       await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
     } catch (err) {
-      throw new Error(`server did not start: ${message(err)}`);
+      throw new Error(`server did not start: ${message(err)}`, { cause: err });
     }
 
     const reported = client.getServerVersion()?.version;
@@ -130,7 +130,7 @@ async function smoke({ pkg, version, probeTool, minTools, creds }) {
     } catch (err) {
       // A wrong-major tag blocks tools; name that instead of the generic block message.
       const mismatch = findVersionMismatch(stderr);
-      throw new Error(mismatch ? mismatch.trim() : `${probeTool}: ${message(err)}`);
+      throw new Error(mismatch ? mismatch.trim() : `${probeTool}: ${message(err)}`, { cause: err });
     }
     const mismatch = findVersionMismatch(stderr);
     if (mismatch) throw new Error(mismatch.trim());

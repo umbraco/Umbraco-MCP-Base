@@ -103,7 +103,7 @@ function assertSchemasConvertible(tool: ToolDefinition<any, any>): void {
           }
         }
       }
-      throw new Error(`Tool "${tool.name}": ${kind}${field} cannot be converted to JSON Schema: ${message}`);
+      throw new Error(`Tool "${tool.name}": ${kind}${field} cannot be converted to JSON Schema: ${message}`, { cause: error });
     }
   }
 }
