@@ -53,7 +53,7 @@ export function createMockFs(initialFiles: Record<string, string>): MockFs {
     return files.has(norm) || isDirectory(norm);
   }
 
-  function readFileSync(p: string, encoding?: string): string {
+  function readFileSync(p: string, _encoding?: string): string {
     const norm = normalizePath(p);
     const content = files.get(norm);
     if (content === undefined) {
@@ -70,7 +70,7 @@ export function createMockFs(initialFiles: Record<string, string>): MockFs {
     writtenFiles.set(norm, content);
   }
 
-  function mkdirSync(p: string, _options?: { recursive?: boolean }): void {
+  function mkdirSync(_p: string, _options?: { recursive?: boolean }): void {
     // No-op in mock — directories are implicit
   }
 

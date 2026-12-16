@@ -9,7 +9,6 @@
  */
 
 import { createSnapshotResult, normalizeErrorResponse } from "../snapshot-result.js";
-import { BLANK_UUID } from "../../constants/constants.js";
 
 describe("Normalization Golden Files - structuredContent format", () => {
   describe("ID normalization", () => {

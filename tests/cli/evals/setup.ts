@@ -15,7 +15,7 @@
 (Symbol as any).asyncDispose ??= Symbol.for("Symbol.asyncDispose");
 (Symbol as any).dispose ??= Symbol.for("Symbol.dispose");
 
-import { readFileSync, mkdirSync, writeFileSync, rmSync, existsSync, cpSync } from "fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, cpSync } from "fs";
 import { join, dirname, resolve } from "path";
 import { tmpdir } from "os";
 import { fileURLToPath } from "url";

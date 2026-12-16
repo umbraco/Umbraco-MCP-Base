@@ -254,7 +254,7 @@ describeOrSkip("new-instance E2E", () => {
 
     instanceDir = path.join(projectDir, "demo-site");
 
-    const result = await setupInstance({
+    await setupInstance({
       packageName: "Umbraco.Forms",
       instanceDir,
       projectDir,

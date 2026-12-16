@@ -8,7 +8,6 @@
  * Used by the hosted MCP server (worker.ts) - not used in stdio mode.
  */
 
-import type { HttpResponse } from "@umbraco-cms/mcp-server-sdk";
 import {
   createUmbracoFetchClient,
   type UmbracoFetchClientConfig,

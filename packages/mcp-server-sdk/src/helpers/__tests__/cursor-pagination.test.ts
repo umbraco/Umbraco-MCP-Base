@@ -305,7 +305,7 @@ describe("withCursorPagination", () => {
 
     it("should not include nextCursor on last page", async () => {
       const tool = createMockTool({
-        handler: async (args: any) => ({
+        handler: async (_args: any) => ({
           content: [{ type: "text" as const, text: JSON.stringify({ total: 30, items: Array(30).fill({ id: "1" }) }) }],
           structuredContent: { total: 30, items: Array(30).fill({ id: "1" }) },
         }),
