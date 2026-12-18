@@ -16,7 +16,7 @@
  * to run — fix the previous state first.
  */
 import { existsSync, readFileSync, writeFileSync, copyFileSync } from "node:fs";
-import { resolve, dirname, join } from "node:path";
+import { resolve } from "node:path";
 
 const cwd = process.cwd();
 const pkgPath = resolve(cwd, "package.json");

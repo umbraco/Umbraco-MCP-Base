@@ -17,6 +17,8 @@ import {
   RAW_FIELD_MARKER,
 } from "../input-sanitizer.js";
 import { ToolValidationError } from "../tool-validation-error.js";
+import { callToolSync, callToolWithoutInput, handlerArgs, testTool } from "./tool-harness.js";
+
 
 describe("rejectControlCharacters", () => {
   it("should accept normal text", () => {
@@ -164,7 +166,7 @@ describe("sanitizeStringInput", () => {
 describe("withInputSanitization", () => {
   it("should sanitize string inputs before calling handler", () => {
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = {
+    const tool = testTool({
       name: "test-tool",
       description: "test",
       inputSchema: {
@@ -172,12 +174,12 @@ describe("withInputSanitization", () => {
       },
       handler,
       slices: [],
-    } as any;
+    });
 
     const sanitized = withInputSanitization(tool);
 
     expect(() =>
-      sanitized.handler({ name: "val\x00ue" } as any, {} as any)
+      callToolSync(sanitized, { name: "val\x00ue" })
     ).toThrow(ToolValidationError);
     expect(handler).not.toHaveBeenCalled();
   });
@@ -187,17 +189,17 @@ describe("withInputSanitization", () => {
     // argument. Hard-destructuring `(args, context)` used to forward that as
     // `originalHandler(extra, undefined)`, dropping the real `context`.
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = {
+    const tool = testTool({
       name: "test-no-schema",
       description: "test",
       // No inputSchema.
       handler,
       slices: [],
-    } as any;
+    });
 
     const sanitized = withInputSanitization(tool);
     const extra = { sessionId: "sess-1" };
-    await (sanitized.handler as (...args: any[]) => any)(extra);
+    await callToolWithoutInput(sanitized, extra);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler.mock.calls[0]).toEqual([extra]);
@@ -205,7 +207,7 @@ describe("withInputSanitization", () => {
 
   it("should pass through valid inputs", () => {
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = {
+    const tool = testTool({
       name: "test-tool",
       description: "test",
       inputSchema: {
@@ -213,16 +215,16 @@ describe("withInputSanitization", () => {
       },
       handler,
       slices: [],
-    } as any;
+    });
 
     const sanitized = withInputSanitization(tool);
-    sanitized.handler({ name: "valid-input" } as any, {} as any);
+    callToolSync(sanitized, { name: "valid-input" });
     expect(handler).toHaveBeenCalled();
   });
 
   it("should skip non-string values", () => {
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = {
+    const tool = testTool({
       name: "test-tool",
       description: "test",
       inputSchema: {
@@ -230,16 +232,16 @@ describe("withInputSanitization", () => {
       },
       handler,
       slices: [],
-    } as any;
+    });
 
     const sanitized = withInputSanitization(tool);
-    sanitized.handler({ count: 42 } as any, {} as any);
+    callToolSync(sanitized, { count: 42 });
     expect(handler).toHaveBeenCalled();
   });
 
   it("should skip fields marked with [raw]", () => {
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = {
+    const tool = testTool({
       name: "test-tool",
       description: "test",
       inputSchema: {
@@ -247,11 +249,11 @@ describe("withInputSanitization", () => {
       },
       handler,
       slices: [],
-    } as any;
+    });
 
     const sanitized = withInputSanitization(tool);
     // This contains path traversal but should pass because of [raw]
-    sanitized.handler({ body: "../some/path" } as any, {} as any);
+    callToolSync(sanitized, { body: "../some/path" });
     expect(handler).toHaveBeenCalled();
   });
 
@@ -264,10 +266,10 @@ describe("withInputSanitization", () => {
   // ---------------------------------------------------------------------------
 
   describe("control characters only", () => {
-    const run = (schema: any, input: any) => {
+    const run = (schema: Record<string, unknown>, input: unknown) => {
       const handler = jest.fn().mockReturnValue({ content: [] });
-      const tool = { name: "t", description: "t", inputSchema: schema, handler, slices: [] } as any;
-      const call = () => withInputSanitization(tool).handler(input, {} as any);
+      const tool = testTool({ description: "t", inputSchema: schema, handler });
+      const call = () => callToolSync(withInputSanitization(tool), input);
       return { handler, call };
     };
 
@@ -354,7 +356,7 @@ describe("withInputSanitization", () => {
         }),
         name: z.string(),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       const fileObject = {
@@ -363,10 +365,10 @@ describe("withInputSanitization", () => {
         mime_type: "image/png",
         file_name: "photo.png",
       };
-      sanitized.handler({ file: fileObject, name: "clean-name" } as any, {} as any);
+      callToolSync(sanitized, { file: fileObject, name: "clean-name" });
 
       expect(handler).toHaveBeenCalledTimes(1);
-      const receivedArgs = (handler.mock.calls[0] as any[])[0] as { file: typeof fileObject; name: string };
+      const receivedArgs = handlerArgs<{ file: typeof fileObject; name: string }>(handler);
       expect(receivedArgs.file).toBe(fileObject);
       expect(receivedArgs.file).toEqual(fileObject);
       expect(receivedArgs.name).toBe("clean-name");
@@ -382,17 +384,17 @@ describe("withInputSanitization", () => {
           })
         ),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       const filesArray = [
         { download_url: "https://files.example.com/a", file_id: "file-a" },
         { download_url: "https://files.example.com/b", file_id: "file-b" },
       ];
-      sanitized.handler({ files: filesArray } as any, {} as any);
+      callToolSync(sanitized, { files: filesArray });
 
       expect(handler).toHaveBeenCalledTimes(1);
-      const receivedArgs = (handler.mock.calls[0] as any[])[0] as { files: typeof filesArray };
+      const receivedArgs = handlerArgs<{ files: typeof filesArray }>(handler);
       expect(receivedArgs.files).toBe(filesArray);
       expect(receivedArgs.files).toEqual(filesArray);
     });
@@ -403,16 +405,16 @@ describe("withInputSanitization", () => {
         file: z.object({ download_url: z.string() }),
         name: z.string(),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       expect(() =>
-        sanitized.handler(
+        callToolSync(
+          sanitized,
           {
             file: { download_url: "https://files.example.com/abc" },
             name: "bad\x00name",
-          } as any,
-          {} as any,
+          },
         ),
       ).toThrow(ToolValidationError);
       expect(handler).not.toHaveBeenCalled();
@@ -425,11 +427,11 @@ describe("withInputSanitization", () => {
       const inputSchema = {
         meta: z.object({ note: z.string() }),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       expect(() =>
-        sanitized.handler({ meta: { note: "bad\x00note" } } as any, {} as any),
+        callToolSync(sanitized, { meta: { note: "bad\x00note" } }),
       ).toThrow(ToolValidationError);
       expect(handler).not.toHaveBeenCalled();
     });
@@ -439,13 +441,13 @@ describe("withInputSanitization", () => {
       const inputSchema = {
         items: z.array(z.object({ name: z.string() })),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       expect(() =>
-        sanitized.handler(
-          { items: [{ name: "ok" }, { name: "bad\x00" }] } as any,
-          {} as any,
+        callToolSync(
+          sanitized,
+          { items: [{ name: "ok" }, { name: "bad\x00" }] },
         ),
       ).toThrow(ToolValidationError);
       expect(handler).not.toHaveBeenCalled();
@@ -465,18 +467,18 @@ describe("withInputSanitization", () => {
           })
           .describe(`[raw] Host-injected file reference. ${RAW_FIELD_MARKER}`),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
-      sanitized.handler(
+      callToolSync(
+        sanitized,
         {
           file: {
             // download URLs legitimately contain query params + percent-encoding
             download_url: "https://files.example.com/abc?token=xyz&v=2%20draft",
             file_id: "file-123",
           },
-        } as any,
-        {} as any,
+        },
       );
       expect(handler).toHaveBeenCalledTimes(1);
     });
@@ -488,12 +490,12 @@ describe("withInputSanitization", () => {
           .array(z.string())
           .describe(`Pre-signed URLs from host. ${RAW_FIELD_MARKER}`),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
-      sanitized.handler(
-        { downloadUrls: ["https://x.example.com/a?t=1", "https://x.example.com/b%20c"] } as any,
-        {} as any,
+      callToolSync(
+        sanitized,
+        { downloadUrls: ["https://x.example.com/a?t=1", "https://x.example.com/b%20c"] },
       );
       expect(handler).toHaveBeenCalledTimes(1);
     });
@@ -503,14 +505,14 @@ describe("withInputSanitization", () => {
       // registerTool — if any wrapper strips _meta, the connector loses its
       // file-injection contract (umbraco/Umbraco-MCP-Base#127, #133).
       const handler = jest.fn().mockReturnValue({ content: [] });
-      const tool = {
+      const tool = testTool({
         name: "create-media-from-file",
         description: "",
         inputSchema: { file: z.object({ download_url: z.string() }) },
         handler,
         slices: [],
         _meta: { "openai/fileParams": ["file"] },
-      } as any;
+      });
 
       const sanitized = withInputSanitization(tool);
       expect(sanitized._meta).toEqual({ "openai/fileParams": ["file"] });
@@ -525,15 +527,15 @@ describe("withInputSanitization", () => {
       const inputSchema = {
         either: z.union([z.string(), z.literal("x")]),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       expect(() =>
-        sanitized.handler({ either: "bad\x00content" } as any, {} as any),
+        callToolSync(sanitized, { either: "bad\x00content" }),
       ).toThrow(ToolValidationError);
       expect(handler).not.toHaveBeenCalled();
 
-      sanitized.handler({ either: "clean-value" } as any, {} as any);
+      callToolSync(sanitized, { either: "clean-value" });
       expect(handler).toHaveBeenCalledTimes(1);
     });
 
@@ -545,16 +547,16 @@ describe("withInputSanitization", () => {
       const inputSchema = {
         headers: z.record(z.string(), z.string()),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       // Clean record → handler called
-      sanitized.handler({ headers: { "x-token": "abc", "x-id": "123" } } as any, {} as any);
+      callToolSync(sanitized, { headers: { "x-token": "abc", "x-id": "123" } });
       expect(handler).toHaveBeenCalledTimes(1);
 
       // Bad string value → rejected
       expect(() =>
-        sanitized.handler({ headers: { "x-token": "bad\x00val" } } as any, {} as any),
+        callToolSync(sanitized, { headers: { "x-token": "bad\x00val" } }),
       ).toThrow(ToolValidationError);
       expect(handler).toHaveBeenCalledTimes(1);
     });
@@ -564,10 +566,10 @@ describe("withInputSanitization", () => {
       const inputSchema = {
         pair: z.tuple([z.string(), z.string()]),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
       expect(() =>
-        sanitized.handler({ pair: ["a", "b"] } as any, {} as any),
+        callToolSync(sanitized, { pair: ["a", "b"] }),
       ).toThrow(/unsupported schema kind 'tuple'/);
     });
 
@@ -578,9 +580,9 @@ describe("withInputSanitization", () => {
         flag: z.boolean(),
         kind: z.enum(["a", "b"]),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
-      sanitized.handler({ count: 1, flag: true, kind: "a" } as any, {} as any);
+      callToolSync(sanitized, { count: 1, flag: true, kind: "a" });
       expect(handler).toHaveBeenCalledTimes(1);
     });
 
@@ -590,10 +592,10 @@ describe("withInputSanitization", () => {
       // string with a control character shouldn't reach the handler.
       const handler = jest.fn().mockReturnValue({ content: [] });
       const inputSchema = { name: z.string() };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
       expect(() =>
-        sanitized.handler({ name: "clean", extra: "bad\x00value" } as any, {} as any),
+        callToolSync(sanitized, { name: "clean", extra: "bad\x00value" }),
       ).toThrow(ToolValidationError);
       expect(handler).not.toHaveBeenCalled();
     });
@@ -604,11 +606,11 @@ describe("withInputSanitization", () => {
       // keys named `constructor` don't trigger a descent.
       const handler = jest.fn().mockReturnValue({ content: [] });
       const inputSchema = { wrapper: z.object({ ok: z.string() }) };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
-      sanitized.handler(
-        { wrapper: { ok: "clean", constructor: "harmless" } } as any,
-        {} as any,
+      callToolSync(
+        sanitized,
+        { wrapper: { ok: "clean", constructor: "harmless" } },
       );
       expect(handler).toHaveBeenCalledTimes(1);
     });
@@ -619,17 +621,17 @@ describe("withInputSanitization", () => {
         file: z.object({ download_url: z.string() }).optional(),
         name: z.string(),
       };
-      const tool = { name: "t", description: "", inputSchema, handler, slices: [] } as any;
+      const tool = testTool({ inputSchema, handler });
       const sanitized = withInputSanitization(tool);
 
       // Missing optional field
-      sanitized.handler({ name: "ok" } as any, {} as any);
+      callToolSync(sanitized, { name: "ok" });
       expect(handler).toHaveBeenCalledTimes(1);
 
       // Optional field present with valid content
-      sanitized.handler(
-        { file: { download_url: "https://files.example.com/abc" }, name: "ok" } as any,
-        {} as any,
+      callToolSync(
+        sanitized,
+        { file: { download_url: "https://files.example.com/abc" }, name: "ok" },
       );
       expect(handler).toHaveBeenCalledTimes(2);
     });

@@ -9,6 +9,8 @@
  */
 
 import { jest, describe, it, expect } from "@jest/globals";
+import type { ProblemDetails } from "../../helpers/problem-details.js";
+import { callTool, testTool, type TestToolFields } from "../../helpers/__tests__/tool-harness.js";
 
 interface RecordedSpan {
   name: string;
@@ -52,15 +54,15 @@ async function setup() {
   };
 }
 
-function makeTool(overrides: Record<string, unknown> = {}) {
-  return {
+function makeTool(overrides: TestToolFields = {}) {
+  return testTool({
     name: "get-thing",
     description: "test tool",
     slices: ["read"],
     annotations: { readOnlyHint: true },
     handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
     ...overrides,
-  } as any;
+  });
 }
 
 describe("withTelemetry", () => {
@@ -69,7 +71,7 @@ describe("withTelemetry", () => {
     const expected = { content: [{ type: "text", text: "payload" }] };
 
     const wrapped = withTelemetry(makeTool({ handler: async () => expected }));
-    const result = await wrapped.handler({} as any, {} as any);
+    const result = await callTool(wrapped, {}, {});
 
     expect(result).toBe(expected);
   });
@@ -77,7 +79,7 @@ describe("withTelemetry", () => {
   it("names the span after the MCP method and tool", async () => {
     const { withTelemetry, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].name).toBe("tools/call get-thing");
   });
@@ -90,7 +92,7 @@ describe("withTelemetry", () => {
       slices: ["delete", "other"],
       annotations: { destructiveHint: true },
     });
-    await withTelemetry(tool).handler({} as any, {} as any);
+    await callTool(withTelemetry(tool), {}, {});
 
     expect(spans[0].attributes).toMatchObject({
       [TelemetryAttributes.MCP_METHOD_NAME]: "tools/call",
@@ -104,7 +106,7 @@ describe("withTelemetry", () => {
   it("omits the slices attribute when a tool declares none", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool({ slices: [] })).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool({ slices: [] })), {}, {});
 
     expect(spans[0].attributes).not.toHaveProperty(TelemetryAttributes.SLICES);
   });
@@ -113,7 +115,7 @@ describe("withTelemetry", () => {
     const { withTelemetry, registerToolCollection, TelemetryAttributes, spans } = await setup();
     registerToolCollection("get-thing", "document");
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].attributes[TelemetryAttributes.COLLECTION]).toBe("document");
   });
@@ -121,7 +123,7 @@ describe("withTelemetry", () => {
   it("omits the collection when the host never registered one", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].attributes).not.toHaveProperty(TelemetryAttributes.COLLECTION);
   });
@@ -129,7 +131,7 @@ describe("withTelemetry", () => {
   it("records the session id from the handler context", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, { sessionId: "sess-123" } as any);
+    await callTool(withTelemetry(makeTool()), {}, { sessionId: "sess-123" });
 
     expect(spans[0].attributes[TelemetryAttributes.MCP_SESSION_ID]).toBe("sess-123");
   });
@@ -137,7 +139,7 @@ describe("withTelemetry", () => {
   it("omits the session id when the transport supplies none", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].attributes).not.toHaveProperty(TelemetryAttributes.MCP_SESSION_ID);
   });
@@ -147,7 +149,7 @@ describe("withTelemetry", () => {
     configureDryRunMode(true);
 
     try {
-      await withTelemetry(makeTool()).handler({} as any, {} as any);
+      await callTool(withTelemetry(makeTool()), {}, {});
       expect(spans[0].attributes[TelemetryAttributes.DRY_RUN]).toBe(true);
     } finally {
       configureDryRunMode(false);
@@ -159,7 +161,7 @@ describe("withTelemetry outcome classification", () => {
   it("records success for a normal result", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("success");
   });
@@ -171,7 +173,7 @@ describe("withTelemetry outcome classification", () => {
       handler: async () => ({ content: [{ type: "text", text: "blocked" }], isError: true }),
     });
 
-    await withTelemetry(tool).handler({} as any, {} as any);
+    await callTool(withTelemetry(tool), {}, {});
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("error_result");
   });
@@ -184,7 +186,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toThrow();
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toThrow();
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("validation_error");
   });
@@ -194,10 +196,10 @@ describe("withTelemetry outcome classification", () => {
       const { withTelemetry, UmbracoApiError, TelemetryAttributes, spans } = await setup();
       const tool = makeTool({
         handler: async () => {
-          throw new UmbracoApiError(problem as any);
+          throw new UmbracoApiError(problem as ProblemDetails);
         },
       });
-      await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toThrow();
+      await expect(callTool(withTelemetry(tool), {}, {})).rejects.toThrow();
       return spans[0].attributes[TelemetryAttributes.OUTCOME];
     };
     const errors = { Name: ["Name is required"] };
@@ -243,7 +245,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toThrow();
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toThrow();
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("api_error");
   });
@@ -256,7 +258,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toThrow();
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toThrow();
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("handler_error");
   });
@@ -270,7 +272,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toThrow();
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toThrow();
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("confirmation_timeout");
   });
@@ -283,7 +285,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toBeDefined();
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toBeDefined();
 
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("unknown_error");
   });
@@ -297,7 +299,7 @@ describe("withTelemetry outcome classification", () => {
       },
     });
 
-    await expect(withTelemetry(tool).handler({} as any, {} as any)).rejects.toBe(original);
+    await expect(callTool(withTelemetry(tool), {}, {})).rejects.toBe(original);
   });
 });
 
@@ -307,7 +309,7 @@ describe("withTelemetry error details", () => {
   const run = async (makeHandler: (ctx: Awaited<ReturnType<typeof setup>>) => () => Promise<unknown>) => {
     const ctx = await setup();
     const wrapped = ctx.withTelemetry(makeTool({ handler: makeHandler(ctx) }));
-    await Promise.resolve(wrapped.handler({} as any, {} as any)).catch(() => {});
+    await Promise.resolve(callTool(wrapped, {}, {})).catch(() => {});
     return { ...ctx, attrs: ctx.spans[0].attributes };
   };
   const errorResult = (text: string) => async () => ({
@@ -326,7 +328,7 @@ describe("withTelemetry error details", () => {
 
   it("falls back to the class name for an UmbracoApiError with a non-JSON body", async () => {
     const { attrs, TelemetryAttributes } = await run((ctx) => async () => {
-      throw new ctx.UmbracoApiError("<html>502 Bad Gateway</html>" as any);
+      throw new ctx.UmbracoApiError("<html>502 Bad Gateway</html>" as unknown as ProblemDetails);
     });
 
     expect(attrs[TelemetryAttributes.OUTCOME]).toBe("api_error");
@@ -359,10 +361,10 @@ describe("withTelemetry error details", () => {
       makeTool({
         name: "outer",
         // Re-wraps the inner tool's returned error, as a chained proxy does.
-        handler: async () => inner.handler({} as any, {} as any),
+        handler: async () => callTool(inner, {}, {}),
       })
     );
-    await outer.handler({} as any, {} as any);
+    await callTool(outer, {}, {});
 
     expect(ctx.spans).toHaveLength(2);
     for (const span of ctx.spans) {
@@ -504,7 +506,7 @@ describe("withTelemetry error details", () => {
       })
     );
 
-    await expect(wrapped.handler({} as any, {} as any)).rejects.toBe(broken);
+    await expect(callTool(wrapped, {}, {})).rejects.toBe(broken);
   });
 
   it("never exports detail, type or argument values", async () => {
@@ -519,9 +521,11 @@ describe("withTelemetry error details", () => {
       detail: `Invalid UUID. Received: '${uuid}'`,
     };
 
-    await ctx
-      .withTelemetry(makeTool({ handler: errorResult(JSON.stringify(problem)) }))
-      .handler({ name: secretArg } as any, {} as any);
+    await callTool(
+      ctx.withTelemetry(makeTool({ handler: errorResult(JSON.stringify(problem)) })),
+      { name: secretArg },
+      {}
+    );
     const throwing = ctx.withTelemetry(
       makeTool({
         handler: async () => {
@@ -529,7 +533,7 @@ describe("withTelemetry error details", () => {
         },
       })
     );
-    await Promise.resolve(throwing.handler({ name: secretArg } as any, {} as any)).catch(() => {});
+    await Promise.resolve(callTool(throwing, { name: secretArg }, {})).catch(() => {});
 
     const generic = ctx.withTelemetry(
       makeTool({
@@ -540,7 +544,7 @@ describe("withTelemetry error details", () => {
         },
       })
     );
-    await Promise.resolve(generic.handler({ name: secretArg } as any, {} as any)).catch(() => {});
+    await Promise.resolve(callTool(generic, { name: secretArg }, {})).catch(() => {});
 
     expect(ctx.spans).toHaveLength(3);
     for (const span of ctx.spans) {
@@ -569,7 +573,7 @@ describe("withTelemetry resilience", () => {
     const wrapped = telemetry.withTelemetry(makeTool({ handler }));
 
     // Broken telemetry must not become a broken tool.
-    const result = await wrapped.handler({} as any, {} as any);
+    const result = await callTool(wrapped, {}, {});
 
     expect(handler).toHaveBeenCalled();
     expect(result).toEqual({ content: [{ type: "text", text: "ran anyway" }] });
@@ -590,7 +594,7 @@ describe("withTelemetry privacy", () => {
     });
 
     await expect(
-      withTelemetry(tool).handler({ name: secretArg } as any, {} as any)
+      callTool(withTelemetry(tool), { name: secretArg }, {})
     ).rejects.toThrow();
 
     // Assert on the serialised span rather than key-by-key, so an attribute
@@ -607,7 +611,7 @@ describe("withStandardDecorators integration", () => {
   it("emits a span for a tool wrapped by the standard chain", async () => {
     const { withStandardDecorators, spans } = await setup();
 
-    await withStandardDecorators(makeTool()).handler({} as any, {} as any);
+    await callTool(withStandardDecorators(makeTool()), {}, {});
 
     expect(spans).toHaveLength(1);
     expect(spans[0].name).toBe("tools/call get-thing");
@@ -624,7 +628,7 @@ describe("withStandardDecorators integration", () => {
     // withErrorHandling is outermost, so the caller gets a result rather than a
     // rejection. The span must still say the call failed — that ordering is the
     // whole reason telemetry sits inside it.
-    const result: any = await withStandardDecorators(tool).handler({} as any, {} as any);
+    const result = await callTool(withStandardDecorators(tool), {}, {});
 
     expect(result.isError).toBe(true);
     expect(spans[0].attributes[TelemetryAttributes.OUTCOME]).toBe("handler_error");

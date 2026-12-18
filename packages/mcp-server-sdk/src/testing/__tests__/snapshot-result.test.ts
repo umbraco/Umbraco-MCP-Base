@@ -12,6 +12,7 @@ import {
 } from "../snapshot-result.js";
 import { BLANK_UUID } from "../constants.js";
 import { createToolResultError } from "../../helpers/tool-result.js";
+import { structuredOf } from "../../helpers/__tests__/tool-harness.js";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 describe("createSnapshotResult", () => {
@@ -418,7 +419,7 @@ describe("normalizeErrorResponse", () => {
 
     const result = normalizeErrorResponse(input);
 
-    expect((result.structuredContent as any).traceId).toBe("normalized-trace-id");
+    expect(structuredOf<{ traceId: string }>(result).traceId).toBe("normalized-trace-id");
   });
 
   it("should handle response without structuredContent", () => {

@@ -21,7 +21,7 @@ let refreshFailure: RefreshFailure | undefined;
 let rejectedRefreshToken: string | undefined;
 
 const mockFetchClient = Object.assign(
-  jest.fn<any>().mockResolvedValue({ allowedSections: ["content"] }),
+  jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({ allowedSections: ["content"] }),
   {
     getRefreshFailure: () => refreshFailure,
     getRejectedRefreshToken: () => rejectedRefreshToken,
@@ -29,8 +29,8 @@ const mockFetchClient = Object.assign(
 );
 
 jest.unstable_mockModule("../../http/umbraco-fetch-client.js", () => ({
-  createFetchClientFromKV: jest.fn<any>().mockResolvedValue(mockFetchClient),
-  createUmbracoFetchClient: jest.fn<any>(),
+  createFetchClientFromKV: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(mockFetchClient),
+  createUmbracoFetchClient: jest.fn<(...args: unknown[]) => unknown>(),
   CAPTURE_RAW_HTTP_RESPONSE: { returnFullResponse: true },
 }));
 

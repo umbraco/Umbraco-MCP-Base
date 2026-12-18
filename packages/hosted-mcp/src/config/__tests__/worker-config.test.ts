@@ -9,7 +9,7 @@ function createMockEnv(overrides: Partial<HostedMcpEnv> = {}): HostedMcpEnv {
     COOKIE_ENCRYPTION_KEY: "abc123",
     OAUTH_KV: {} as KVNamespace,
     MCP_AGENT: {} as DurableObjectNamespace,
-    OAUTH_PROVIDER: {} as any,
+    OAUTH_PROVIDER: {} as HostedMcpEnv["OAUTH_PROVIDER"],
     ...overrides,
   };
 }

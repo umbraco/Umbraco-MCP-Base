@@ -26,6 +26,7 @@ Each workspace has its own CLAUDE.md with detailed guidance.
 npm install           # Install all workspace dependencies
 npm run build         # Build SDK
 npm run test          # Test SDK
+npm run lint          # ESLint across all workspaces (flat config: eslint.config.mjs)
 ```
 
 Workspace-specific commands use `-w` flag: `npm run build -w packages/mcp-server-sdk`

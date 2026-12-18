@@ -15,7 +15,7 @@
  */
 
 import { ToolValidationError } from "./tool-validation-error.js";
-import { resolveToolCallParams } from "./tool-call-params.js";
+import { resolveToolCallParams, type ToolCallbackFn } from "./tool-call-params.js";
 
 /**
  * Options for sanitizeStringInput to opt-out of specific checks.
@@ -153,6 +153,20 @@ export function sanitizeStringInput(
  */
 export const RAW_FIELD_MARKER = "[raw]";
 
+/** The parts of a Zod schema the sanitiser reads. Zod internals, so every field is optional. */
+interface ZodSchemaLike {
+  description?: unknown;
+  shape?: Record<string, unknown>;
+  _def?: {
+    innerType?: unknown;
+    type?: unknown;
+    typeName?: unknown;
+    options?: unknown;
+    element?: unknown;
+    valueType?: unknown;
+  };
+}
+
 /**
  * Walks past wrappers like `ZodOptional` / `ZodDefault` / `ZodNullable` to the
  * inner schema. Zod v4 chains these via `_def.innerType`.
@@ -161,19 +175,20 @@ export const RAW_FIELD_MARKER = "[raw]";
  * 2–3 deep; anything past that is either a hand-built malformed schema or a
  * self-referential cycle, neither of which we want to spin a worker DO on.
  */
-function unwrapSchema(schema: any): any {
+function unwrapSchema(schema: unknown): ZodSchemaLike | undefined {
+  let current = schema as ZodSchemaLike | undefined;
   for (let i = 0; i < 32; i++) {
-    if (!schema?._def?.innerType) return schema;
-    schema = schema._def.innerType;
+    if (!current?._def?.innerType) return current;
+    current = current._def.innerType as ZodSchemaLike;
   }
-  return schema;
+  return current;
 }
 
 /**
  * Returns the Zod type tag normalised to lowercase ("string", "object", "array",
  * etc.). Falls back to the legacy v3 `_def.typeName` for older mocks/tests.
  */
-function getZodTypeTag(schema: any): string | undefined {
+function getZodTypeTag(schema: ZodSchemaLike | undefined): string | undefined {
   if (!schema?._def) return undefined;
   if (typeof schema._def.type === "string") return schema._def.type;
   if (typeof schema._def.typeName === "string") {
@@ -187,8 +202,8 @@ function getZodTypeTag(schema: any): string | undefined {
  * schema — check both. Avoids surprises like `.optional().describe("[raw]")`
  * vs `.describe("[raw]").optional()`.
  */
-function hasRawMarker(schema: any, inner: any): boolean {
-  const outerDesc = schema?.description;
+function hasRawMarker(schema: unknown, inner: ZodSchemaLike | undefined): boolean {
+  const outerDesc = (schema as ZodSchemaLike | undefined)?.description;
   if (typeof outerDesc === "string" && outerDesc.includes(RAW_FIELD_MARKER)) return true;
   const innerDesc = inner?.description;
   if (typeof innerDesc === "string" && innerDesc.includes(RAW_FIELD_MARKER)) return true;
@@ -223,7 +238,7 @@ const PASSTHROUGH_SCALAR_TAGS = new Set([
  * sanitiser only needs to sanitise string content where the runtime
  * value tells it where strings live.
  */
-function sanitizeUnion(value: unknown, inner: any, fieldPath: string): void {
+function sanitizeUnion(value: unknown, inner: ZodSchemaLike | undefined, fieldPath: string): void {
   const options = inner?._def?.options;
   if (!Array.isArray(options)) return;
   for (const option of options) {
@@ -260,7 +275,7 @@ function sanitizeUnion(value: unknown, inner: any, fieldPath: string): void {
  * content un-sanitised. Authors hitting the error can mark the field
  * `[raw]` after deciding how to validate its contents.
  */
-function sanitizeAgainstSchema(value: unknown, schema: any, fieldPath: string): void {
+function sanitizeAgainstSchema(value: unknown, schema: unknown, fieldPath: string): void {
   if (!schema) return;
   const inner = unwrapSchema(schema);
   if (hasRawMarker(schema, inner)) return;
@@ -275,7 +290,7 @@ function sanitizeAgainstSchema(value: unknown, schema: any, fieldPath: string): 
 
   if (tag === "array") {
     if (!Array.isArray(value)) return;
-    const element = inner._def?.element;
+    const element = inner?._def?.element;
     if (element) {
       value.forEach((item, idx) => sanitizeAgainstSchema(item, element, `${fieldPath}[${idx}]`));
     }
@@ -284,7 +299,7 @@ function sanitizeAgainstSchema(value: unknown, schema: any, fieldPath: string): 
 
   if (tag === "object") {
     if (value === null || typeof value !== "object") return;
-    const shape = inner.shape;
+    const shape = inner?.shape;
     if (shape && typeof shape === "object") {
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
         if (!Object.prototype.hasOwnProperty.call(shape, k)) continue;
@@ -300,7 +315,7 @@ function sanitizeAgainstSchema(value: unknown, schema: any, fieldPath: string): 
     // object is sanitised under the value schema. Orval emits this for
     // free-form maps like webhook headers.
     if (value === null || typeof value !== "object") return;
-    const valueSchema = inner._def?.valueType;
+    const valueSchema = inner?._def?.valueType;
     if (!valueSchema) return;
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       sanitizeAgainstSchema(v, valueSchema, `${fieldPath}.${k}`);
@@ -357,17 +372,16 @@ export function withInputSanitization<
 
   return {
     ...tool,
-    handler: ((...params: any[]) => {
+    handler: ((...params: unknown[]) => {
       // `args` is `undefined` (not `extra` mis-bound to it) for a schema-less
       // tool — see tool-call-params.ts. `tool.inputSchema` is also falsy for
       // such a tool, so the sanitisation loop below never ran against `extra`
       // in practice, but the final forward did — fixed alongside it.
-      const { args, context } = resolveToolCallParams(params) as {
+      const { args } = resolveToolCallParams(params) as {
         args: Record<string, unknown> | undefined;
-        context: any;
       };
       if (args && typeof args === "object" && tool.inputSchema) {
-        const schema = tool.inputSchema as Record<string, any>;
+        const schema = tool.inputSchema as Record<string, unknown>;
         for (const [key, value] of Object.entries(args)) {
           if (Object.prototype.hasOwnProperty.call(schema, key)) {
             sanitizeAgainstSchema(value, schema[key], key);
@@ -384,7 +398,7 @@ export function withInputSanitization<
 
       // Forward the SDK's own call shape unchanged, not the just-derived
       // args/context — preserves the original arity for the next decorator.
-      return (originalHandler as (...a: any[]) => any)(...params);
+      return (originalHandler as ToolCallbackFn)(...params);
     }) as import("@modelcontextprotocol/sdk/server/mcp.js").ToolCallback<Args>,
   };
 }

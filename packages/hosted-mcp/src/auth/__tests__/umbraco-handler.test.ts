@@ -49,7 +49,7 @@ jest.unstable_mockModule("../consent.js", () => ({
 
 // Mock global fetch for token exchange
 const mockFetch = jest.fn<typeof fetch>();
-(globalThis as any).fetch = mockFetch;
+globalThis.fetch = mockFetch;
 
 // Dynamic import after mocks are set up
 const handlerModule = await import("../umbraco-handler.js");
@@ -87,9 +87,9 @@ function createMockEnv(overrides: Partial<HostedMcpEnv> = {}): HostedMcpEnv {
     UMBRACO_OAUTH_CLIENT_ID: "test-client-id",
     UMBRACO_OAUTH_CLIENT_SECRET: "test-client-secret",
     COOKIE_ENCRYPTION_KEY: "abc123def456",
-    OAUTH_KV: createMockKV() as any,
-    MCP_AGENT: {} as any,
-    OAUTH_PROVIDER: {} as any,
+    OAUTH_KV: createMockKV() as unknown as KVNamespace,
+    MCP_AGENT: {} as DurableObjectNamespace,
+    OAUTH_PROVIDER: {} as HostedMcpEnv["OAUTH_PROVIDER"],
     ...overrides,
   };
 }
@@ -212,7 +212,7 @@ describe("createAuthorizeHandler", () => {
 
       expect(mockStoreOAuthState).toHaveBeenCalledTimes(1);
       const [kv, stateKey, data] = mockStoreOAuthState.mock.calls[0] as [
-        any,
+        unknown,
         string,
         Record<string, unknown>,
       ];
@@ -422,7 +422,7 @@ describe("createAuthorizeHandler", () => {
 
       expect(mockStoreOAuthState).toHaveBeenCalledTimes(1);
       const [kv, , data] = mockStoreOAuthState.mock.calls[0] as [
-        any,
+        unknown,
         string,
         Record<string, unknown>,
       ];
@@ -450,7 +450,7 @@ describe("createAuthorizeHandler", () => {
 
       await handler(request, authRequest);
 
-      const [, , data] = mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>];
+      const [, , data] = mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>];
       expect((data.authRequest as OAuthAuthRequest).resource).toBe("https://worker.example.com/mcp");
     });
 
@@ -538,7 +538,7 @@ describe("createAuthorizeHandler", () => {
 
       expect(mockStoreLogoutRedirect).toHaveBeenCalledTimes(1);
       const [kv, key, url] = mockStoreLogoutRedirect.mock.calls[0] as [
-        any,
+        unknown,
         string,
         string,
       ];
@@ -624,7 +624,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).toEqual(
         expect.objectContaining({
@@ -645,7 +645,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).toEqual(
         expect.objectContaining({ readOnly: true })
@@ -667,7 +667,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).toEqual(
         expect.objectContaining({
@@ -690,7 +690,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).not.toHaveProperty("selectedCollections");
     });
@@ -709,7 +709,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).toEqual(
         expect.objectContaining({
@@ -732,7 +732,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).not.toHaveProperty("selectedSlices");
     });
@@ -749,7 +749,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       expect(data.consentChoices).toBeUndefined();
     });
@@ -768,7 +768,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       const choices = data.consentChoices as ConsentChoices;
       expect(choices.selectedModes).toEqual(["content"]);
@@ -792,7 +792,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       const choices = data.consentChoices as ConsentChoices;
       expect(choices.selectedCollections).toEqual(["document"]);
@@ -815,7 +815,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       const choices = data.consentChoices as ConsentChoices;
       expect(choices.selectedModes).toBeUndefined();
@@ -838,7 +838,7 @@ describe("createAuthorizeHandler", () => {
       await handler(request, createMockAuthRequest());
 
       const data = (
-        mockStoreOAuthState.mock.calls[0] as [any, string, Record<string, unknown>]
+        mockStoreOAuthState.mock.calls[0] as [unknown, string, Record<string, unknown>]
       )[2];
       const choices = data.consentChoices as ConsentChoices;
       expect(choices.chainedModeSelections).toEqual({
@@ -1113,7 +1113,7 @@ describe("createCallbackHandler", () => {
 
       expect(mockStoreUmbracoToken).toHaveBeenCalledTimes(1);
       const [kv, tokenKey, storedTokens] = mockStoreUmbracoToken.mock
-        .calls[0] as [any, string, unknown];
+        .calls[0] as [unknown, string, unknown];
       expect(kv).toBe(env.OAUTH_KV);
       expect(typeof tokenKey).toBe("string");
       expect((tokenKey as string).length).toBeGreaterThan(0);
@@ -1682,7 +1682,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
         new Response("consent-html", { status: 200 })
       );
 
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -1712,7 +1712,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
 
     it("returns 400 when the OAuth resource parameter is missing", async () => {
       const env = createMockEnv();
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
@@ -1725,7 +1725,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
 
     it("returns 404 when resolveSite returns null (unknown project)", async () => {
       const env = createMockEnv();
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
@@ -1744,7 +1744,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       siteRouting.resolveSite.mockImplementation(() => {
         throw new Error("DNS lookup failed");
       });
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
       const response = await handler(
@@ -1766,7 +1766,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("uses resolved site's baseUrl + clientId in the Umbraco redirect", async () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       const response = await handler(
         new Request("https://worker.example.com/authorize", {
@@ -1790,7 +1790,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("stores siteId in consentChoices for downstream per-request lookup", async () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       await handler(
         new Request("https://worker.example.com/authorize", {
@@ -1815,7 +1815,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
 
     it("returns 400 when resource is missing on POST", async () => {
       const env = createMockEnv();
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       const response = await handler(
         new Request("https://worker.example.com/authorize", {
@@ -1832,7 +1832,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
 
     it("returns 404 when the resolved site is unknown on POST", async () => {
       const env = createMockEnv();
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
 
       const response = await handler(
         new Request("https://worker.example.com/authorize", {
@@ -1875,7 +1875,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project.uksouth01");
       const handler = createAuthorizeHandler(env, {
-        siteRouting: regionSiteRouting as any,
+        siteRouting: regionSiteRouting,
       });
 
       const response = await handler(
@@ -1899,7 +1899,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project.uksouth01");
       const handler = createAuthorizeHandler(env, {
-        siteRouting: regionSiteRouting as any,
+        siteRouting: regionSiteRouting,
       });
 
       await handler(
@@ -1937,7 +1937,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
           key === "client:mcp-client-1:tenant" ? "other-tenant" : null) as never
         );
 
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -1954,7 +1954,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
 
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -1970,7 +1970,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("rejects 400 invalid_client when client has no tenant binding at all", async () => {
       const env = createMockEnv();
       // KV.get returns null for everything (no binding ever written)
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -1988,7 +1988,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       mockConsentResponse.mockReturnValue(
         new Response("consent-html", { status: 200 })
       );
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2004,7 +2004,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       // a multi-resource attack with a foreign alias must fail closed here.
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2025,7 +2025,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
       // accept the token at any /at/<X>/mcp via path-prefix match.
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2043,7 +2043,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("rejects 400 invalid_client when one resource entry is the bare origin (root audience over-broadening)", async () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2061,7 +2061,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("rejects 400 invalid_client when a resource entry points at a foreign origin", async () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2079,7 +2079,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
     it("rejects 400 invalid_client when a resource entry is a non-URL garbage string", async () => {
       const env = createMockEnv();
       bindClientToSite(env, "mcp-client-1", "my-project");
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest({
@@ -2104,7 +2104,7 @@ describe("Authorize Handler — siteRouting (URL-based)", () => {
         requestDigest: lastRequestDigest,
       })) as never);
 
-      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting as any });
+      const handler = createAuthorizeHandler(env, { siteRouting: siteRouting });
       const response = await handler(
         new Request("https://worker.example.com/authorize", {
           method: "POST",
@@ -2178,7 +2178,7 @@ describe("browser-bound authorization flow", () => {
         clientId: "mcp-client-1",
         clientName: "  Claude  ",
       });
-      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as any });
+      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as unknown as HostedMcpEnv["OAUTH_PROVIDER"] });
       const handler = createAuthorizeHandler(env);
       await handler(new Request("https://worker.example.com/authorize"), createMockAuthRequest());
 
@@ -2192,7 +2192,7 @@ describe("browser-bound authorization flow", () => {
       const lookupClient = jest.fn<(id: string) => Promise<unknown>>().mockResolvedValue({
         clientId: "mcp-client-1",
       });
-      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as any });
+      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as unknown as HostedMcpEnv["OAUTH_PROVIDER"] });
       await createAuthorizeHandler(env)(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest()
@@ -2205,7 +2205,7 @@ describe("browser-bound authorization flow", () => {
       const lookupClient = jest
         .fn<(id: string) => Promise<unknown>>()
         .mockRejectedValue(new Error("kv down"));
-      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as any });
+      const env = createMockEnv({ OAUTH_PROVIDER: { lookupClient } as unknown as HostedMcpEnv["OAUTH_PROVIDER"] });
       const response = await createAuthorizeHandler(env)(
         new Request("https://worker.example.com/authorize"),
         createMockAuthRequest()

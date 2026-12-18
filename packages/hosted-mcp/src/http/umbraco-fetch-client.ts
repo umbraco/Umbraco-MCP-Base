@@ -395,11 +395,10 @@ export function createUmbracoFetchClient(config: UmbracoFetchClientConfig): Umbr
 
     // Without returnFullResponse, check status and throw or return data
     if (!options?.validateStatus && resp.status >= 400) {
-      const error = new Error(
-        `Request failed with status ${resp.status}: ${resp.statusText}`
+      throw Object.assign(
+        new Error(`Request failed with status ${resp.status}: ${resp.statusText}`),
+        { response: { status: resp.status, data } },
       );
-      (error as any).response = { status: resp.status, data };
-      throw error;
     }
 
     return data;

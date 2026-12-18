@@ -6,6 +6,7 @@
  */
 
 import { jest, describe, it, expect } from "@jest/globals";
+import type { TelemetryAdapter } from "../adapter.js";
 
 // Fresh module state per test: the active adapter is module-scoped.
 async function getAdapterModule() {
@@ -57,7 +58,7 @@ describe("passThroughAdapter", () => {
 describe("setTelemetryAdapter", () => {
   it("installs an adapter for subsequent lookups", async () => {
     const { setTelemetryAdapter, getTelemetryAdapter } = await getAdapterModule();
-    const custom = { startSpan: async (_n: string, _a: any, fn: any) => fn({ setAttribute() {} }) };
+    const custom: TelemetryAdapter = { startSpan: async (_n, _a, fn) => fn({ setAttribute() {} }) };
 
     setTelemetryAdapter(custom);
 

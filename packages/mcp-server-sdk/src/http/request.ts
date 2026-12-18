@@ -230,11 +230,10 @@ export async function executeUmbracoRequest<T>(
   // Without returnFullResponse, check status and throw or return data
   if (!options?.validateStatus && resp.status >= 400) {
     logHttpError(resp.status, config.method, config.url, data, auth.logErrorBodies);
-    const error = new Error(
-      `Request failed with status ${resp.status}: ${resolveStatusText(resp.status, resp.statusText)}`
+    throw Object.assign(
+      new Error(`Request failed with status ${resp.status}: ${resolveStatusText(resp.status, resp.statusText)}`),
+      { response: { status: resp.status, data } },
     );
-    (error as any).response = { status: resp.status, data };
-    throw error;
   }
 
   return data;

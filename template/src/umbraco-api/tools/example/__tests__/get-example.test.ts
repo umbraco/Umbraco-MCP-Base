@@ -6,7 +6,6 @@ import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
   ExampleBuilder,
-  ExampleTestHelper,
 } from "./setup.js";
 import getExampleTool from "../get/get-example.js";
 

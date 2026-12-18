@@ -574,7 +574,6 @@ export function parseOAuthErrorCode(body: string): string | undefined {
       // token still classifies as `expired` instead of a retryable
       // `server_error`. Safe to do for comparison only: the value returned on
       // a match is the known-safe fixed string, never the raw input.
-      // eslint-disable-next-line no-control-regex
       const stripped = parsed.error.replace(/[\x00-\x1F\x7F]/g, "");
       const known = KNOWN_ERROR_CODES.find((code) => code === stripped);
       if (known) return known;

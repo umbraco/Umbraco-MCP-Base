@@ -24,9 +24,9 @@
 import { siteRef } from "../telemetry/request-telemetry.js";
 import { normalizeBaseUrl } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv, OAuthAuthRequest } from "../types/env.js";
-import type { SiteConfig, SiteRoutingConfig } from "../types/multi-site.js";
+import type { SiteConfig } from "../types/multi-site.js";
 import type { ConsentChoices, UmbracoUserInfo, UmbracoAuthHandlerOptions } from "../types/auth.js";
-import { consentResponse, type ConsentScreenOptions, type ConsentToolConfig } from "./consent.js";
+import { consentResponse } from "./consent.js";
 import {
   buildPrefixRegex,
   extractSiteIdFromOneResource,

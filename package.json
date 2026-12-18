@@ -16,6 +16,8 @@
     "build:all": "npm run build && npm run build:hosted && npm run build:create",
     "clean": "npm run clean -w packages/mcp-server-sdk",
     "compile": "npm run compile -w packages/mcp-server-sdk",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "test": "npm run test -w packages/mcp-server-sdk",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config tests/hosted-mcp-e2e/integration/jest.config.ts --runInBand --forceExit",
     "test:integration:chained": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config tests/hosted-chained-mcp-e2e/integration/jest.config.ts --runInBand --forceExit",
@@ -41,8 +43,12 @@
   "author": "Phil Whittaker",
   "license": "MIT",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/inspector": "^0.22.0",
     "agents": "^0.6.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.76.0",
     "wrangler": "^4.170.0"
   },
   "overrides": {

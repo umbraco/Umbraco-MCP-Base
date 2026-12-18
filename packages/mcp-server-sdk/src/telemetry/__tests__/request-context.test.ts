@@ -10,6 +10,13 @@
  */
 
 import { jest, describe, it, expect } from "@jest/globals";
+import {
+  callTool,
+  callToolWithoutInput,
+  testTool,
+  type TestToolFields,
+} from "../../helpers/__tests__/tool-harness.js";
+import type { ToolCallbackFn } from "../../helpers/tool-call-params.js";
 
 interface RecordedSpan {
   name: string;
@@ -38,13 +45,13 @@ async function setup() {
   return { ...telemetry, spans };
 }
 
-function makeTool(overrides: Record<string, unknown> = {}) {
-  return {
+function makeTool(overrides: TestToolFields = {}) {
+  return testTool({
     name: "get-thing",
     description: "test tool",
     handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
     ...overrides,
-  } as any;
+  });
 }
 
 describe("prepareRequestTelemetryContext", () => {
@@ -75,11 +82,11 @@ describe("withRequestTelemetryContext", () => {
     const { withRequestTelemetryContext, prepareRequestTelemetryContext, TELEMETRY_CONTEXT_KEY } =
       await setup();
     const prepared = prepareRequestTelemetryContext({ tenant: "hash-a" });
-    const seen: any[] = [];
+    const seen: Array<Record<string, unknown>> = [];
 
     const wrapped = withRequestTelemetryContext(
       async (extra: unknown) => {
-        seen.push(extra);
+        seen.push(extra as Record<string, unknown>);
       },
       prepared
     );
@@ -91,11 +98,11 @@ describe("withRequestTelemetryContext", () => {
 
   it("attaches the values to the extra argument of a two-argument call", async () => {
     const { withRequestTelemetryContext, TELEMETRY_CONTEXT_KEY } = await setup();
-    const seen: any[] = [];
+    const seen: Array<Record<string, unknown>> = [];
 
     const wrapped = withRequestTelemetryContext(
       async (_args: unknown, extra: unknown) => {
-        seen.push(extra);
+        seen.push(extra as Record<string, unknown>);
       },
       { tenant: "hash-a", region: "euwest01", loginSession: "login-a" }
     );
@@ -114,11 +121,11 @@ describe("withRequestTelemetryContext", () => {
   it("attaches to the sole argument when the tool declares no input schema", async () => {
     // The MCP SDK calls such a callback as `(extra)`, not `(args, extra)`.
     const { withRequestTelemetryContext, TELEMETRY_CONTEXT_KEY } = await setup();
-    const seen: any[] = [];
+    const seen: Array<Record<string, unknown>> = [];
 
     const wrapped = withRequestTelemetryContext(
       async (extra: unknown) => {
-        seen.push(extra);
+        seen.push(extra as Record<string, unknown>);
       },
       { tenant: "hash-a" }
     );
@@ -152,11 +159,11 @@ describe("withRequestTelemetryContext", () => {
   it("ignores a later mutation of the host's object", async () => {
     const { withRequestTelemetryContext, TELEMETRY_CONTEXT_KEY } = await setup();
     const source = { tenant: "hash-a" };
-    const seen: any[] = [];
+    const seen: Array<Record<string, unknown>> = [];
 
     const wrapped = withRequestTelemetryContext(
       async (_args: unknown, extra: unknown) => {
-        seen.push(extra);
+        seen.push(extra as Record<string, unknown>);
       },
       source
     );
@@ -164,7 +171,7 @@ describe("withRequestTelemetryContext", () => {
 
     await wrapped({}, {});
 
-    expect(seen[0][TELEMETRY_CONTEXT_KEY].tenant).toBe("hash-a");
+    expect((seen[0][TELEMETRY_CONTEXT_KEY] as { tenant: string }).tenant).toBe("hash-a");
   });
 });
 
@@ -178,7 +185,7 @@ describe("withTelemetry reading the carrier", () => {
     } = await setup();
 
     const handler = withRequestTelemetryContext(
-      withTelemetry(makeTool()).handler as any,
+      withTelemetry(makeTool()).handler as ToolCallbackFn,
       { tenant: "hash-a", region: "euwest01", loginSession: "login-a" }
     );
     await handler({}, {});
@@ -198,7 +205,7 @@ describe("withTelemetry reading the carrier", () => {
       spans,
     } = await setup();
 
-    const handler = withRequestTelemetryContext(withTelemetry(makeTool()).handler as any, {
+    const handler = withRequestTelemetryContext(withTelemetry(makeTool()).handler as ToolCallbackFn, {
       loginSession: "login-a",
     });
     await handler({}, { sessionId: "sess-1" });
@@ -210,7 +217,7 @@ describe("withTelemetry reading the carrier", () => {
   it("stamps the connected Umbraco version when one was attached", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, { umbracoVersion: "17.6.0-rc.1" } as any);
+    await callTool(withTelemetry(makeTool()), {}, { umbracoVersion: "17.6.0-rc.1" });
 
     expect(spans[0].attributes[TelemetryAttributes.UMBRACO_VERSION]).toBe("17.6.0-rc.1");
   });
@@ -218,7 +225,7 @@ describe("withTelemetry reading the carrier", () => {
   it("omits every attribute when no host attached a carrier", async () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
-    await withTelemetry(makeTool()).handler({} as any, {} as any);
+    await callTool(withTelemetry(makeTool()), {}, {});
 
     expect(spans[0].attributes).not.toHaveProperty(TelemetryAttributes.TENANT);
     expect(spans[0].attributes).not.toHaveProperty(TelemetryAttributes.REGION);
@@ -236,7 +243,7 @@ describe("withTelemetry reading the carrier", () => {
       spans,
     } = await setup();
 
-    const handler = withRequestTelemetryContext(withTelemetry(makeTool()).handler as any, {
+    const handler = withRequestTelemetryContext(withTelemetry(makeTool()).handler as ToolCallbackFn, {
       tenant: "hash-a",
     });
     await handler({}, {});
@@ -250,7 +257,7 @@ describe("withTelemetry reading the carrier", () => {
     const { withTelemetry, TelemetryAttributes, spans } = await setup();
 
     // The one-argument shape the MCP SDK uses for a no-argument tool.
-    await (withTelemetry(makeTool()).handler as any)({ sessionId: "sess-1" });
+    await callToolWithoutInput(withTelemetry(makeTool()), { sessionId: "sess-1" });
 
     expect(spans[0].attributes[TelemetryAttributes.MCP_SESSION_ID]).toBe("sess-1");
   });
@@ -275,7 +282,7 @@ describe("withTelemetry reading the carrier", () => {
             gate.push(() => resolve({ content: [{ type: "text", text: "ok" }] }));
           }),
       })
-    ).handler as any;
+    ).handler as ToolCallbackFn;
 
     const requestA = withRequestTelemetryContext(decorated, {
       tenant: "hash-a",
