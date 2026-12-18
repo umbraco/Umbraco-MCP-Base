@@ -5,6 +5,9 @@
  */
 
 import { jest, describe, it, expect, afterEach } from "@jest/globals";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
+import { callTool, callToolWithoutInput, structuredOf, testTool } from "./tool-harness.js";
 
 // Use dynamic imports to get fresh module state
 async function getDryRunModule() {
@@ -87,18 +90,18 @@ describe("isDryRunEnabled env fallback", () => {
     process.env.UMBRACO_DRY_RUN = "true";
     const { withDryRun } = await getDryRunModule();
     const handler = jest.fn();
-    const tool = {
+    const tool = testTool({
       name: "test-mutation",
       description: "test",
       handler,
       slices: ["create"],
       annotations: { destructiveHint: true },
-    } as any;
+    });
 
-    const result: any = await withDryRun(tool).handler({ input: "x" } as any, {} as any);
+    const result = await callTool(withDryRun(tool), { input: "x" });
 
     expect(handler).not.toHaveBeenCalled();
-    expect(result.structuredContent.dryRun).toBe(true);
+    expect(structuredOf(result).dryRun).toBe(true);
   });
 
   it("lets an explicit configureDryRunMode(false) beat the env var", async () => {
@@ -115,16 +118,16 @@ describe("withDryRun", () => {
     configureDryRunMode(false);
 
     const handler = jest.fn().mockReturnValue({ content: [{ type: "text", text: "done" }] });
-    const tool = {
+    const tool = testTool({
       name: "test-mutation",
       description: "test",
       handler,
       slices: ["create"],
       annotations: { destructiveHint: true },
-    } as any;
+    });
 
     const wrapped = withDryRun(tool);
-    await wrapped.handler({ input: "test" } as any, {} as any);
+    await callTool(wrapped, { input: "test" });
     expect(handler).toHaveBeenCalled();
   });
 
@@ -133,16 +136,16 @@ describe("withDryRun", () => {
     configureDryRunMode(true);
 
     const handler = jest.fn().mockReturnValue({ content: [{ type: "text", text: "data" }] });
-    const tool = {
+    const tool = testTool({
       name: "test-read",
       description: "test",
       handler,
       slices: ["read"],
       annotations: { readOnlyHint: true },
-    } as any;
+    });
 
     const wrapped = withDryRun(tool);
-    await wrapped.handler({} as any, {} as any);
+    await callTool(wrapped, {});
     expect(handler).toHaveBeenCalled();
   });
 
@@ -151,22 +154,22 @@ describe("withDryRun", () => {
     configureDryRunMode(true);
 
     const handler = jest.fn();
-    const tool = {
+    const tool = testTool({
       name: "test-delete",
       description: "delete something",
       handler,
       slices: ["delete"],
       annotations: { destructiveHint: true },
-    } as any;
+    });
 
     const wrapped = withDryRun(tool);
-    const result = await wrapped.handler({ id: "123" } as any, {} as any);
+    const result = await callTool(wrapped, { id: "123" });
 
     expect(handler).not.toHaveBeenCalled();
     expect(result).toBeDefined();
 
     // Check the structured content
-    const structured = (result as any).structuredContent;
+    const structured = structuredOf(result);
     expect(structured.dryRun).toBe(true);
     expect(structured.toolName).toBe("test-delete");
     expect(structured.wouldExecute).toBe(true);
@@ -178,19 +181,19 @@ describe("withDryRun", () => {
     configureDryRunMode(true);
 
     const handler = jest.fn();
-    const tool = {
+    const tool = testTool({
       name: "test-update",
       description: "update something",
       handler,
       slices: ["update"],
       // No annotations — default is not read-only
-    } as any;
+    });
 
     const wrapped = withDryRun(tool);
-    const result = await wrapped.handler({ data: "new" } as any, {} as any);
+    const result = await callTool(wrapped, { data: "new" });
 
     expect(handler).not.toHaveBeenCalled();
-    expect((result as any).structuredContent.dryRun).toBe(true);
+    expect(structuredOf(result).dryRun).toBe(true);
   });
 
   it("does not leak the extra/context object as inputReceived for a schema-less tool", async () => {
@@ -202,20 +205,20 @@ describe("withDryRun", () => {
     configureDryRunMode(true);
 
     const handler = jest.fn();
-    const tool = {
+    const tool = testTool({
       name: "test-no-schema",
       description: "no input schema",
       handler,
       slices: ["delete"],
       // No inputSchema — this tool is called as `handler(extra)`.
-    } as any;
+    });
 
     const extra = { sessionId: "sess-1", umbracoTelemetry: { tenant: "hash-a" } };
     const wrapped = withDryRun(tool);
-    const result = await (wrapped.handler as (...args: any[]) => any)(extra);
+    const result = await callToolWithoutInput(wrapped, extra);
 
     expect(handler).not.toHaveBeenCalled();
-    const structured = (result as any).structuredContent;
+    const structured = structuredOf(result);
     expect(structured.inputReceived).toEqual({});
   });
 
@@ -224,7 +227,7 @@ describe("withDryRun", () => {
     configureDryRunMode(true);
 
     const handler = jest.fn();
-    const tool = {
+    const tool = testTool({
       name: "test-tool",
       description: "test",
       handler,
@@ -233,12 +236,12 @@ describe("withDryRun", () => {
         destructiveHint: true,
         idempotentHint: true,
       },
-    } as any;
+    });
 
     const wrapped = withDryRun(tool);
-    const result = await wrapped.handler({} as any, {} as any);
+    const result = await callTool(wrapped, {});
 
-    const annotations = (result as any).structuredContent.annotations;
+    const annotations = structuredOf<{ annotations: Record<string, unknown> }>(result).annotations;
     expect(annotations.destructiveHint).toBe(true);
     expect(annotations.idempotentHint).toBe(true);
     expect(annotations.readOnlyHint).toBe(false);
@@ -259,7 +262,7 @@ describe("dry-run over MCP with an outputSchema", () => {
     const { createToolResult } = await import("../tool-result.js");
 
     const outputSchema = { id: z.string(), message: z.string() };
-    const makeTool = (name: string, annotations: Record<string, boolean> = {}) =>
+    const makeTool = (name: string, annotations: Record<string, boolean> = {}): AnyToolDefinition =>
       ({
         name,
         description: "test tool",
@@ -268,11 +271,11 @@ describe("dry-run over MCP with an outputSchema", () => {
         slices: [],
         annotations: { openWorldHint: true, ...annotations },
         handler: async () => createToolResult({ id: "real-id", message: "real" }),
-      }) as any;
+      });
 
     // Registers like the template and hosted server do: config is loaded
     // (dry-run set) first, then the schema comes from getRegisteredOutputSchema.
-    async function connect(tools: any[]) {
+    async function connect(tools: AnyToolDefinition[]) {
       const server = new McpServer({ name: "test-server", version: "1.0.0" });
       for (const tool of tools) {
         server.registerTool(
@@ -302,11 +305,11 @@ describe("dry-run over MCP with an outputSchema", () => {
 
     const { client, close } = await connect([tool]);
     try {
-      const result: any = await client.callTool({ name: "create-thing", arguments: { name: "x" } });
+      const result = (await client.callTool({ name: "create-thing", arguments: { name: "x" } })) as CallToolResult;
       expect(result.isError).toBeFalsy();
-      expect(result.structuredContent.dryRun).toBe(true);
-      expect(result.structuredContent.toolName).toBe("create-thing");
-      expect(result.structuredContent.inputReceived).toEqual({ name: "x" });
+      expect(structuredOf(result).dryRun).toBe(true);
+      expect(structuredOf(result).toolName).toBe("create-thing");
+      expect(structuredOf(result).inputReceived).toEqual({ name: "x" });
     } finally {
       await close();
     }
@@ -320,9 +323,9 @@ describe("dry-run over MCP with an outputSchema", () => {
 
     const { client, close } = await connect([tool]);
     try {
-      const result: any = await client.callTool({ name: "create-form-body", arguments: { name: "x" } });
+      const result = (await client.callTool({ name: "create-form-body", arguments: { name: "x" } })) as CallToolResult;
       expect(result.isError).toBeFalsy();
-      expect(result.structuredContent.dryRun).toBe(true);
+      expect(structuredOf(result).dryRun).toBe(true);
     } finally {
       await close();
     }
@@ -351,7 +354,7 @@ describe("dry-run over MCP with an outputSchema", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.find((t) => t.name === "get-thing")!.outputSchema).toBeDefined();
-      const result: any = await client.callTool({ name: "get-thing", arguments: { name: "x" } });
+      const result = (await client.callTool({ name: "get-thing", arguments: { name: "x" } })) as CallToolResult;
       expect(result.isError).toBeFalsy();
       expect(result.structuredContent).toEqual({ id: "real-id", message: "real" });
     } finally {
@@ -368,7 +371,7 @@ describe("dry-run over MCP with an outputSchema", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.find((t) => t.name === "create-thing")!.outputSchema).toBeDefined();
-      const result: any = await client.callTool({ name: "create-thing", arguments: { name: "x" } });
+      const result = (await client.callTool({ name: "create-thing", arguments: { name: "x" } })) as CallToolResult;
       expect(result.isError).toBeFalsy();
       expect(result.structuredContent).toEqual({ id: "real-id", message: "real" });
     } finally {
@@ -385,21 +388,21 @@ describe("dry-run over MCP with an outputSchema", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.find((t) => t.name === "create-thing")!.outputSchema).toBeDefined();
-      const result: any = await client.callTool({ name: "create-thing", arguments: { name: "x" } });
+      const result = (await client.callTool({ name: "create-thing", arguments: { name: "x" } })) as CallToolResult;
       expect(result.structuredContent).toEqual({ id: "real-id", message: "real" });
     } finally {
       await close();
     }
   });
   // Cases that broke when the schema was hidden by a getter on withErrorHandling.
-  async function expectPreview(setupResult: Awaited<ReturnType<typeof setup>>, tool: any) {
+  async function expectPreview(setupResult: Awaited<ReturnType<typeof setup>>, tool: AnyToolDefinition) {
     const { configureDryRunMode, connect } = setupResult;
     configureDryRunMode(true);
     const { client, close } = await connect([tool]);
     try {
-      const result: any = await client.callTool({ name: tool.name, arguments: { name: "x" } });
+      const result = (await client.callTool({ name: tool.name, arguments: { name: "x" } })) as CallToolResult;
       expect(result.isError).toBeFalsy();
-      expect(result.structuredContent.dryRun).toBe(true);
+      expect(structuredOf(result).dryRun).toBe(true);
     } finally {
       await close();
     }
@@ -423,7 +426,7 @@ describe("dry-run over MCP with an outputSchema", () => {
 
   it("leaves outputSchema a plain, writable property on decorated tools", async () => {
     const { withStandardDecorators, makeTool } = await setup();
-    const tool: any = withStandardDecorators(makeTool("create-thing"));
+    const tool = withStandardDecorators(makeTool("create-thing"));
     const descriptor = Object.getOwnPropertyDescriptor(tool, "outputSchema")!;
     expect(descriptor.get).toBeUndefined();
     expect(descriptor.writable).toBe(true);

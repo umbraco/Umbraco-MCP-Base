@@ -8,6 +8,7 @@
  * After refactoring, if these tests fail, the refactored code has different behavior.
  */
 
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createSnapshotResult, normalizeErrorResponse } from "../snapshot-result.js";
 
 describe("Normalization Golden Files - structuredContent format", () => {
@@ -314,7 +315,7 @@ describe("Normalization Golden Files - Error response", () => {
         },
         isError: true,
       };
-      expect(normalizeErrorResponse(input as any)).toMatchSnapshot();
+      expect(normalizeErrorResponse(input as unknown as CallToolResult)).toMatchSnapshot();
     });
   });
 });

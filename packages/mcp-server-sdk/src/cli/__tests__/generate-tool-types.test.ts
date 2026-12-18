@@ -2,11 +2,12 @@
 import { describe, it, expect, beforeAll } from "@jest/globals";
 import { z } from "zod";
 import type { ToolCollectionExport } from "../../types/tool-collection.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
 import { runCodegen, CODEGEN_NEWEST_UMBRACO_VERSION } from "../generate-tool-types.js";
 import { isAtLeast } from "../../umbraco-version/request-context.js";
 
 function makeCollections(): ToolCollectionExport[] {
-  const getThing: any = {
+  const getThing: AnyToolDefinition = {
     name: "get-thing",
     description: "Gets a thing",
     inputSchema: { id: z.string().uuid() },
@@ -18,7 +19,7 @@ function makeCollections(): ToolCollectionExport[] {
     handler: async () => ({ content: [] }),
   };
 
-  const updateThing: any = {
+  const updateThing: AnyToolDefinition = {
     name: "update-thing",
     description: "Updates a thing",
     inputSchema: {
@@ -71,7 +72,7 @@ describe("runCodegen", () => {
   });
 
   it("falls back to Record<string, unknown> / unknown when a schema fails to convert", async () => {
-    const broken: any = {
+    const broken: AnyToolDefinition = {
       name: "broken-tool",
       description: "Has a broken schema",
       // Intentionally pass something that is neither a ZodType nor ZodRawShape.
@@ -95,13 +96,13 @@ describe("runCodegen", () => {
   });
 
   it("throws on PascalCase type-name collision", async () => {
-    const a: any = {
+    const a: AnyToolDefinition = {
       name: "get-document",
       description: "",
       slices: [],
       handler: async () => ({ content: [] }),
     };
-    const b: any = {
+    const b: AnyToolDefinition = {
       name: "getDocument",
       description: "",
       slices: [],
@@ -128,14 +129,14 @@ describe("runCodegen", () => {
           seen.push(user);
           // Predicate that would normally fail on a permissive object —
           // only succeeds because the array proxy short-circuits.
-          if ((user as any).allowedSections.includes("Umb.Section.MadeUp")) {
+          if ((user as { allowedSections: string[] }).allowedSections.includes("Umb.Section.MadeUp")) {
             return [
               {
                 name: "gated-tool",
                 description: "",
                 slices: [],
                 handler: async () => ({ content: [] }),
-              } as any,
+              } as AnyToolDefinition,
             ];
           }
           return [];
@@ -147,8 +148,8 @@ describe("runCodegen", () => {
     // Called once with no version and once with the newest version — both
     // times with the permissive user.
     expect(seen).toHaveLength(2);
-    expect((seen[0] as any).allowedSections.includes("Umb.Section.MadeUp")).toBe(true);
-    expect((seen[1] as any).allowedSections.includes("Umb.Section.MadeUp")).toBe(true);
+    expect((seen[0] as { allowedSections: string[] }).allowedSections.includes("Umb.Section.MadeUp")).toBe(true);
+    expect((seen[1] as { allowedSections: string[] }).allowedSections.includes("Umb.Section.MadeUp")).toBe(true);
     expect(result.toolsProcessed).toBe(1);
     expect(result.output).toContain('"gated-tool"');
   });
@@ -158,7 +159,7 @@ describe("runCodegen", () => {
     // exists on 17.6+, and `get-document` swaps a legacy variant for a newer
     // one with an extra field.
     function makeVersionGatedCollections(): ToolCollectionExport[] {
-      const tool = (name: string, inputSchema: Record<string, z.ZodTypeAny>): any => ({
+      const tool = (name: string, inputSchema: Record<string, z.ZodTypeAny>): AnyToolDefinition => ({
         name,
         description: "",
         inputSchema,
@@ -239,7 +240,7 @@ describe("runCodegen", () => {
                 outputSchema: z.object({ limit: z.number().default(10) }),
                 slices: ["read"],
                 handler: async () => ({ content: [] }),
-              } as any,
+              } as AnyToolDefinition,
             ],
           },
         ],

@@ -7,18 +7,19 @@ import { writeFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { ToolCollectionExport } from "../../types/tool-collection.js";
-import type { ToolDefinition } from "../../types/tool-definition.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
 import type { CollectionConfiguration } from "../../types/collection-configuration.js";
 import { DEFAULT_COLLECTION_CONFIG } from "../../types/collection-configuration.js";
 import { handleCliCommands } from "../handle-cli-commands.js";
 import { isAtLeast } from "../../umbraco-version/request-context.js";
+import { testTool, type TestToolFields } from "../../helpers/__tests__/tool-harness.js";
 
 // ============================================================================
 // Test fixtures
 // ============================================================================
 
-function makeTool(overrides: Partial<ToolDefinition<any, any>> = {}): ToolDefinition<any, any> {
-  return {
+function makeTool(overrides: TestToolFields = {}): AnyToolDefinition {
+  return testTool({
     name: "test-tool",
     description: "A test tool",
     slices: ["read"],
@@ -26,12 +27,14 @@ function makeTool(overrides: Partial<ToolDefinition<any, any>> = {}): ToolDefini
     inputSchema: {},
     handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
     ...overrides,
-  };
+  });
 }
+
+type ServerConfig = NonNullable<Parameters<typeof handleCliCommands>[1]["serverConfig"]>;
 
 function makeCollection(
   name: string,
-  tools: ToolDefinition<any, any>[],
+  tools: AnyToolDefinition[],
 ): ToolCollectionExport {
   return {
     metadata: { name, displayName: name, description: `${name} collection` },
@@ -323,7 +326,7 @@ describe("handleCliCommands", () => {
       await expect(
       handleCliCommands(collections, {
           cliFlags: { listTools: false, generateContext: false, debugConfig: true },
-          serverConfig: mockConfig as any,
+          serverConfig: mockConfig as unknown as ServerConfig,
           filterConfig: { ...DEFAULT_COLLECTION_CONFIG, readOnly: true },
         }),
       ).rejects.toThrow("process.exit(0)");
@@ -352,7 +355,7 @@ describe("handleCliCommands", () => {
       await expect(
       handleCliCommands(collections, {
           cliFlags: { listTools: false, generateContext: false, debugConfig: true },
-          serverConfig: mockConfig as any,
+          serverConfig: mockConfig as unknown as ServerConfig,
         }),
       ).rejects.toThrow("process.exit(0)");
 
@@ -378,7 +381,7 @@ describe("handleCliCommands", () => {
       const callableTool = makeTool({
         name: "get-item",
         inputSchema: { id: z.string() },
-        handler: async (args: any) => ({
+        handler: async (args: { id: string }) => ({
           content: [{ type: "text" as const, text: JSON.stringify({ id: args.id, name: "Test" }) }],
         }),
       });
@@ -459,14 +462,14 @@ describe("handleCliCommands", () => {
     });
 
     describe("input validation", () => {
-      const run = (tool: ToolDefinition<any, any>, callToolArgs?: string) =>
+      const run = (tool: AnyToolDefinition, callToolArgs?: string) =>
         handleCliCommands([makeCollection("items", [tool])], {
           cliFlags: { listTools: false, generateContext: false, debugConfig: false, callTool: tool.name, callToolArgs },
         });
 
       it("exits 1 without calling the handler when a required arg is missing", async () => {
         const handler = jest.fn(async () => ({ content: [] }));
-        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler: handler as any });
+        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler });
 
         await expect(run(tool)).rejects.toThrow("process.exit(1)");
 
@@ -478,7 +481,7 @@ describe("handleCliCommands", () => {
 
       it("exits 1 when an arg has the wrong type", async () => {
         const handler = jest.fn(async () => ({ content: [] }));
-        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler: handler as any });
+        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler });
 
         await expect(run(tool, '{"id":123}')).rejects.toThrow("process.exit(1)");
 
@@ -488,7 +491,7 @@ describe("handleCliCommands", () => {
 
       it("exits 1 with a readable message when --call-args is not an object", async () => {
         const handler = jest.fn(async () => ({ content: [] }));
-        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler: handler as any });
+        const tool = makeTool({ name: "get-item", inputSchema: { id: z.string() }, handler });
 
         await expect(run(tool, "[]")).rejects.toThrow("process.exit(1)");
 
@@ -498,14 +501,14 @@ describe("handleCliCommands", () => {
       });
 
       it("passes parsed data to the handler so defaults apply", async () => {
-        let receivedArgs: any;
+        let receivedArgs: unknown;
         const tool = makeTool({
           name: "list-items",
           inputSchema: { id: z.string(), take: z.number().default(10) },
-          handler: (async (args: any) => {
+          handler: async (args: unknown) => {
             receivedArgs = args;
             return { content: [] };
-          }) as any,
+          },
         });
 
         await expect(run(tool, '{"id":"abc"}')).rejects.toThrow("process.exit(0)");
@@ -514,17 +517,17 @@ describe("handleCliCommands", () => {
       });
 
       it("warns about keys the schema doesn't declare and still calls the handler", async () => {
-        let receivedArgs: any;
+        let receivedArgs: unknown;
         const tool = makeTool({
           name: "create-form",
           inputSchema: {
             name: z.string(),
             fields: z.array(z.object({ label: z.string(), required: z.boolean().optional() })),
           },
-          handler: (async (args: any) => {
+          handler: async (args: unknown) => {
             receivedArgs = args;
             return { content: [] };
-          }) as any,
+          },
         });
 
         await expect(
@@ -542,7 +545,7 @@ describe("handleCliCommands", () => {
         const tool = makeTool({
           name: "get-item",
           inputSchema: { id: z.string() },
-          handler: (async () => ({ content: [] })) as any,
+          handler: async () => ({ content: [] }),
         });
 
         await expect(run(tool, '{"id":"abc"}')).rejects.toThrow("process.exit(0)");
@@ -551,14 +554,14 @@ describe("handleCliCommands", () => {
       });
 
       it("accepts a ZodType input schema", async () => {
-        let receivedArgs: any;
+        let receivedArgs: unknown;
         const tool = makeTool({
           name: "get-item",
-          inputSchema: z.object({ id: z.string() }) as any,
-          handler: (async (args: any) => {
+          inputSchema: z.object({ id: z.string() }),
+          handler: async (args: unknown) => {
             receivedArgs = args;
             return { content: [] };
-          }) as any,
+          },
         });
 
         await expect(run(tool, '{"id":"abc"}')).rejects.toThrow("process.exit(0)");
@@ -575,7 +578,7 @@ describe("handleCliCommands", () => {
               throw new Error("refine exploded");
             }),
           },
-          handler: handler as any,
+          handler,
         });
 
         await expect(run(tool, '{"id":"abc"}')).rejects.toThrow("process.exit(1)");
@@ -615,7 +618,7 @@ describe("handleCliCommands", () => {
         }
 
         await expect(
-          run(makeTool({ name: "get-item", inputSchema, handler: handler as any }), callToolArgs),
+          run(makeTool({ name: "get-item", inputSchema, handler }), callToolArgs),
         ).rejects.toThrow("process.exit(1)");
 
         // McpError prefixes its own "MCP error <code>: "; the rest must match
@@ -627,7 +630,7 @@ describe("handleCliCommands", () => {
 
       it("calls the handler when the tool has no inputSchema and no args", async () => {
         const handler = jest.fn(async () => ({ content: [] }));
-        const tool = makeTool({ name: "ping", inputSchema: undefined, handler: handler as any });
+        const tool = makeTool({ name: "ping", inputSchema: undefined, handler });
 
         await expect(run(tool)).rejects.toThrow("process.exit(0)");
 
@@ -636,10 +639,10 @@ describe("handleCliCommands", () => {
     });
 
     it("defaults to empty args when --call-args not provided", async () => {
-      let receivedArgs: any;
+      let receivedArgs: unknown;
       const callableTool = makeTool({
         name: "list-items",
-        handler: async (args: any) => {
+        handler: async (args: unknown) => {
           receivedArgs = args;
           return { content: [{ type: "text" as const, text: "{}" }] };
         },
@@ -680,11 +683,11 @@ describe("handleCliCommands", () => {
     });
 
     it("reads args from a file", async () => {
-      let receivedArgs: any;
+      let receivedArgs: unknown;
       const callableTool = makeTool({
         name: "get-item",
         inputSchema: { id: z.string(), description: z.string().optional(), nested: z.object({ count: z.number() }).optional() },
-        handler: async (args: any) => {
+        handler: async (args: { id: string }) => {
           receivedArgs = args;
           return { content: [{ type: "text" as const, text: JSON.stringify({ id: args.id, name: "Test" }) }] };
         },
@@ -774,11 +777,11 @@ describe("handleCliCommands", () => {
     });
 
     it("reads a large, multiline, non-ASCII payload from a file byte-for-byte", async () => {
-      let receivedArgs: any;
+      let receivedArgs: unknown;
       const callableTool = makeTool({
         name: "get-item",
         inputSchema: { id: z.string(), description: z.string().optional(), nested: z.object({ count: z.number() }).optional() },
-        handler: async (args: any) => {
+        handler: async (args: unknown) => {
           receivedArgs = args;
           return { content: [{ type: "text" as const, text: "{}" }] };
         },
@@ -799,15 +802,15 @@ describe("handleCliCommands", () => {
 
       expect(exitCode).toBe(0);
       expect(receivedArgs).toEqual(payload);
-      expect(receivedArgs.description.length).toBeGreaterThan(10000);
+      expect((receivedArgs as { description: string }).description.length).toBeGreaterThan(10000);
     });
 
     it("strips a leading UTF-8 BOM before parsing (common with Windows editors/Out-File)", async () => {
-      let receivedArgs: any;
+      let receivedArgs: unknown;
       const callableTool = makeTool({
         name: "get-item",
         inputSchema: { id: z.string(), description: z.string().optional(), nested: z.object({ count: z.number() }).optional() },
-        handler: async (args: any) => {
+        handler: async (args: unknown) => {
           receivedArgs = args;
           return { content: [{ type: "text" as const, text: "{}" }] };
         },
