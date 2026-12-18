@@ -16,7 +16,7 @@ import * as os from "node:os";
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Connection, Request } from "tedious";
+import { Connection, Request, type ConnectionConfiguration } from "tedious";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,7 +70,7 @@ function parseTediousConfig(connStr: string) {
     ? serverRaw.split(",")
     : [serverRaw, "1433"];
 
-  const config: Record<string, unknown> = {
+  const config: ConnectionConfiguration = {
     server: host,
     options: {
       port: parseInt(portStr, 10),
@@ -97,7 +97,7 @@ function parseTediousConfig(connStr: string) {
 function execSql(connStr: string, sql: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const config = parseTediousConfig(connStr);
-    const connection = new Connection(config as Parameters<typeof Connection>[0]);
+    const connection = new Connection(config);
 
     connection.on("connect", (err) => {
       if (err) return reject(err);
