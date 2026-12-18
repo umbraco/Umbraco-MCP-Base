@@ -57,4 +57,11 @@ export default defineConfig(
       "@typescript-eslint/no-explicit-any": "warn",
     },
   },
+  {
+    // Cleared: the SDK's tests use the typed helpers in
+    // `src/helpers/__tests__/tool-harness.ts` instead of `any`. Move each
+    // workspace up here as its tests reach zero.
+    files: ["packages/mcp-server-sdk/**"],
+    rules: { "@typescript-eslint/no-explicit-any": "error" },
+  },
 );

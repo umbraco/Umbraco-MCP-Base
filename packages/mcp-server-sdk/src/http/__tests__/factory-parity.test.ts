@@ -8,6 +8,9 @@ import { streamFormData } from "./stream-form-data.js";
 const BASE_URL = "https://localhost:44391";
 const API_URL = "/umbraco/management/api/v1/item";
 
+// What the client resolves to with `returnFullResponse: true`
+type FullResponse = { status: number; data: unknown };
+
 const mockFetch = jest.fn<typeof fetch>();
 const originalFetch = globalThis.fetch;
 
@@ -46,13 +49,13 @@ beforeEach(() => {
     apiRequests.push({ authorization: headers.Authorization, headers: { ...headers } });
     return apiResponder(headers.Authorization);
   });
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 describe("createUmbracoFetchClient request path (#446)", () => {
@@ -81,7 +84,7 @@ describe("createUmbracoFetchClient request path (#446)", () => {
   it("returns a 401 without a bearer challenge as is and keeps the token", async () => {
     apiResponder = () => json(401, { title: "Unauthorized" });
 
-    const result: any = await makeClient().mutator(
+    const result = await makeClient().mutator<FullResponse>(
       { method: "GET", url: API_URL },
       { returnFullResponse: true }
     );

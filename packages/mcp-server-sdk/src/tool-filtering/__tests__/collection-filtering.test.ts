@@ -22,7 +22,7 @@ interface ToolCollectionMetadata {
 
 interface ToolCollectionExport {
   metadata: ToolCollectionMetadata;
-  tools: (user: any) => any[];
+  tools: (user: unknown) => unknown[];
 }
 
 interface CollectionConfiguration {

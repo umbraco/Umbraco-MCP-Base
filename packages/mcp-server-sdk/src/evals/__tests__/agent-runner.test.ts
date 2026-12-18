@@ -181,7 +181,7 @@ describe("Agent Runner Helpers", () => {
 
     beforeEach(() => {
       consoleOutput = [];
-      console.log = jest.fn((...args: any[]) => {
+      console.log = jest.fn((...args: unknown[]) => {
         consoleOutput.push(args.join(" "));
       });
     });

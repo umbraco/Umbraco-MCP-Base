@@ -10,7 +10,8 @@ import {
   computeNextCursor,
   withCursorPagination,
 } from "../cursor-pagination.js";
-import type { ToolDefinition } from "../../types/tool-definition.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
+import { callTool } from "./tool-harness.js";
 
 // ============================================================================
 // encodeCursor / decodeCursor
@@ -94,7 +95,7 @@ describe("computeNextCursor", () => {
 // withCursorPagination
 // ============================================================================
 
-function createMockTool(overrides?: Partial<ToolDefinition<any, any>>): ToolDefinition<any, any> {
+function createMockTool(overrides?: Partial<AnyToolDefinition>): AnyToolDefinition {
   return {
     name: "test-tool",
     description: "A test tool",
@@ -108,7 +109,7 @@ function createMockTool(overrides?: Partial<ToolDefinition<any, any>>): ToolDefi
       items: z.array(z.object({ id: z.string() })),
     },
     slices: ["list"],
-    handler: async (args: any) => ({
+    handler: async (args: { take: number }) => ({
       content: [{ type: "text" as const, text: JSON.stringify({ total: 200, items: Array(args.take).fill({ id: "1" }) }) }],
       structuredContent: { total: 200, items: Array(args.take).fill({ id: "1" }) },
     }),
@@ -187,7 +188,7 @@ describe("withCursorPagination", () => {
 
       // Should be a ZodObject with nextCursor field
       expect(result.outputSchema).toBeDefined();
-      const parsed = (result.outputSchema as z.ZodObject<any>).parse({
+      const parsed = (result.outputSchema as z.ZodObject<z.ZodRawShape>).parse({
         total: 10,
         items: [],
         nextCursor: "abc",
@@ -198,9 +199,9 @@ describe("withCursorPagination", () => {
 
   describe("handler", () => {
     it("should use default page size when no cursor provided", async () => {
-      let capturedArgs: any;
+      let capturedArgs: Record<string, unknown> = {};
       const tool = createMockTool({
-        handler: async (args: any) => {
+        handler: async (args: Record<string, unknown>) => {
           capturedArgs = args;
           return {
             content: [{ type: "text" as const, text: JSON.stringify({ total: 10, items: [] }) }],
@@ -210,7 +211,7 @@ describe("withCursorPagination", () => {
       });
 
       const result = withCursorPagination(tool);
-      await result.handler({ filter: "test" }, {} as any);
+      await callTool(result, { filter: "test" });
 
       expect(capturedArgs.skip).toBe(0);
       expect(capturedArgs.take).toBe(100); // Default from zod schema
@@ -218,9 +219,9 @@ describe("withCursorPagination", () => {
     });
 
     it("should decode cursor and inject skip/take", async () => {
-      let capturedArgs: any;
+      let capturedArgs: Record<string, unknown> = {};
       const tool = createMockTool({
-        handler: async (args: any) => {
+        handler: async (args: Record<string, unknown>) => {
           capturedArgs = args;
           return {
             content: [{ type: "text" as const, text: JSON.stringify({ total: 200, items: Array(50).fill({ id: "1" }) }) }],
@@ -231,17 +232,17 @@ describe("withCursorPagination", () => {
 
       const cursor = encodeCursor({ s: 100, t: 50 });
       const result = withCursorPagination(tool);
-      await result.handler({ cursor }, {} as any);
+      await callTool(result, { cursor });
 
       expect(capturedArgs.skip).toBe(100);
       expect(capturedArgs.take).toBe(50);
     });
 
     it("should use tool pageSize override", async () => {
-      let capturedArgs: any;
+      let capturedArgs: Record<string, unknown> = {};
       const tool = createMockTool({
         pageSize: 25,
-        handler: async (args: any) => {
+        handler: async (args: Record<string, unknown>) => {
           capturedArgs = args;
           return {
             content: [{ type: "text" as const, text: JSON.stringify({ total: 10, items: [] }) }],
@@ -251,19 +252,19 @@ describe("withCursorPagination", () => {
       });
 
       const result = withCursorPagination(tool);
-      await result.handler({}, {} as any);
+      await callTool(result, {});
 
       expect(capturedArgs.take).toBe(25);
     });
 
     it("should use defaultPageSize option when no zod default and no pageSize", async () => {
-      let capturedArgs: any;
+      let capturedArgs: Record<string, unknown> = {};
       const tool = createMockTool({
         inputSchema: {
           skip: z.number().optional(),
           take: z.number().optional(), // No default
         },
-        handler: async (args: any) => {
+        handler: async (args: Record<string, unknown>) => {
           capturedArgs = args;
           return {
             content: [{ type: "text" as const, text: JSON.stringify({ total: 10, items: [] }) }],
@@ -273,7 +274,7 @@ describe("withCursorPagination", () => {
       });
 
       const result = withCursorPagination(tool, { defaultPageSize: 30 });
-      await result.handler({}, {} as any);
+      await callTool(result, {});
 
       expect(capturedArgs.take).toBe(30);
     });
@@ -281,7 +282,7 @@ describe("withCursorPagination", () => {
     it("should return error for invalid cursor", async () => {
       const tool = createMockTool();
       const result = withCursorPagination(tool);
-      const response = await result.handler({ cursor: "garbage" }, {} as any);
+      const response = await callTool(result, { cursor: "garbage" });
 
       expect(response.isError).toBe(true);
       expect(response.structuredContent).toBeUndefined();
@@ -296,7 +297,7 @@ describe("withCursorPagination", () => {
     it("should add nextCursor to structuredContent when more pages exist", async () => {
       const tool = createMockTool();
       const result = withCursorPagination(tool);
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       expect(response.structuredContent?.nextCursor).toBeDefined();
       const nextState = decodeCursor(response.structuredContent?.nextCursor as string);
@@ -305,14 +306,14 @@ describe("withCursorPagination", () => {
 
     it("should not include nextCursor on last page", async () => {
       const tool = createMockTool({
-        handler: async (_args: any) => ({
+        handler: async (_args: unknown) => ({
           content: [{ type: "text" as const, text: JSON.stringify({ total: 30, items: Array(30).fill({ id: "1" }) }) }],
           structuredContent: { total: 30, items: Array(30).fill({ id: "1" }) },
         }),
       });
 
       const result = withCursorPagination(tool);
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       expect(response.structuredContent?.nextCursor).toBeUndefined();
     });
@@ -320,7 +321,7 @@ describe("withCursorPagination", () => {
     it("should update text content fallback too", async () => {
       const tool = createMockTool();
       const result = withCursorPagination(tool);
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       const first = response.content?.[0];
       if (first?.type !== "text") throw new Error("expected text content");
@@ -462,7 +463,7 @@ describe("withCursorPagination", () => {
       // Registration should NOT warn — the outputSchema correctly declares `total`.
       expect(errorSpy).not.toHaveBeenCalled();
 
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       // But the live response (e.g. trimmed by pickFields/omitFields) is
       // missing `total` — this must warn at call time and omit nextCursor.
@@ -488,7 +489,7 @@ describe("withCursorPagination", () => {
       // Clear the registration-time warning so we isolate the call-time one.
       errorSpy.mockClear();
 
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       expect(response.structuredContent?.nextCursor).toBeUndefined();
       expect(errorSpy).toHaveBeenCalledTimes(1);
@@ -501,7 +502,7 @@ describe("withCursorPagination", () => {
       const result = withCursorPagination(tool);
       errorSpy.mockClear();
 
-      const response = await result.handler({}, {} as any);
+      const response = await callTool(result, {});
 
       expect(errorSpy).not.toHaveBeenCalled();
       expect(response.structuredContent?.nextCursor).toBeDefined();
@@ -520,9 +521,9 @@ describe("withCursorPagination", () => {
       const result = withCursorPagination(tool);
       errorSpy.mockClear();
 
-      await result.handler({}, {} as any);
-      await result.handler({}, {} as any);
-      await result.handler({}, {} as any);
+      await callTool(result, {});
+      await callTool(result, {});
+      await callTool(result, {});
 
       expect(errorSpy).toHaveBeenCalledTimes(1);
     });

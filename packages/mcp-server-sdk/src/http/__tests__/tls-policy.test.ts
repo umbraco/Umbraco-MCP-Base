@@ -23,6 +23,8 @@ const loadClient = async () => {
   return import("../umbraco-fetch-client.js");
 };
 
+type ClientModule = Awaited<ReturnType<typeof loadClient>>;
+
 const config = (baseUrl: string) => ({ baseUrl, clientId: "client", clientSecret: "secret" });
 
 describe("TLS certificate verification", () => {
@@ -68,11 +70,11 @@ describe("TLS certificate verification", () => {
   });
 
   it.each([
-    ["initializeUmbracoFetch", async (mod: any) => {
+    ["initializeUmbracoFetch", async (mod: ClientModule) => {
       mod.initializeUmbracoFetch(config("https://example.umbraco.io"));
       return () => mod.UmbracoManagementClient({ url: "/x", method: "GET" });
     }],
-    ["createUmbracoFetchClient", async (mod: any) => {
+    ["createUmbracoFetchClient", async (mod: ClientModule) => {
       const client = mod.createUmbracoFetchClient();
       client.initialize(config("https://example.umbraco.io"));
       return () => client.mutator({ url: "/x", method: "GET" });
