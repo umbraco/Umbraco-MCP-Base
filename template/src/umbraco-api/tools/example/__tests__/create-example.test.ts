@@ -5,6 +5,7 @@
 import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
   ExampleTestHelper,
 } from "./setup.js";
 import createExampleTool from "../post/create-example.js";
@@ -21,12 +22,12 @@ describe("create-example", () => {
     );
 
     expect(result.structuredContent).toBeDefined();
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(createExampleTool, result);
     expect(content.success).toBe(true);
     expect(content.id).toBeDefined();
 
     // Verify item was created
-    const found = await ExampleTestHelper.findById(content.id);
+    const found = await ExampleTestHelper.findById(content.id!);
     expect(found?.name).toBe("Test Item");
   });
 
@@ -50,7 +51,7 @@ describe("create-example", () => {
     );
 
     expect(result.structuredContent).toBeDefined();
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(createExampleTool, result);
     expect(content.success).toBe(true);
   });
 });

@@ -8,6 +8,7 @@
 import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
 } from "@umbraco-cms/mcp-server-sdk/testing";
 import { configureApiClient } from "@umbraco-cms/mcp-server-sdk";
 import { getExampleUmbracoAddOnAPI } from "../../../api/generated/exampleApi.js";
@@ -20,6 +21,7 @@ configureApiClient(() => getExampleUmbracoAddOnAPI());
 export {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
   ExampleBuilder,
   ExampleTestHelper,
   server,
