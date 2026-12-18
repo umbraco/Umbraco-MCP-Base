@@ -44,9 +44,7 @@ export class ExampleTestHelper {
   static async findByName(name: string): Promise<ExampleItem | undefined> {
     const client = getClient();
     // Without returnFullResponse, customInstance returns data directly
-    const response: any = await client.getItems({ skip: 0, take: 100 });
-
-    const data = response as { items: ExampleItem[] };
+    const data = (await client.getItems({ skip: 0, take: 100 })) as { items: ExampleItem[] };
     return data.items.find((item) => item.name === name);
   }
 
@@ -60,8 +58,7 @@ export class ExampleTestHelper {
     const client = getClient();
 
     try {
-      const response: any = await client.getItemById(id);
-      return response as ExampleItem;
+      return (await client.getItemById(id)) as ExampleItem;
     } catch {
       return undefined;
     }
@@ -79,13 +76,11 @@ export class ExampleTestHelper {
     options: { skip?: number; take?: number } = {}
   ): Promise<ExampleItem[]> {
     const client = getClient();
-    const response: any = await client.searchItems({
+    const data = (await client.searchItems({
       query,
       skip: options.skip ?? 0,
       take: options.take ?? 100,
-    });
-
-    const data = response as { items: ExampleItem[] };
+    })) as { items: ExampleItem[] };
     return data.items;
   }
 
@@ -99,12 +94,10 @@ export class ExampleTestHelper {
     options: { skip?: number; take?: number } = {}
   ): Promise<{ total: number; items: ExampleItem[] }> {
     const client = getClient();
-    const response: any = await client.getItems({
+    return (await client.getItems({
       skip: options.skip ?? 0,
       take: options.take ?? 100,
-    });
-
-    return response as { total: number; items: ExampleItem[] };
+    })) as { total: number; items: ExampleItem[] };
   }
 
   /**
@@ -120,8 +113,7 @@ export class ExampleTestHelper {
     const client = getClient();
 
     try {
-      const response: any = await client.getItems({ skip: 0, take: 100 });
-      const data = response as { items: ExampleItem[] };
+      const data = (await client.getItems({ skip: 0, take: 100 })) as { items: ExampleItem[] };
 
       const toDelete = data.items.filter((item) =>
         item.name.startsWith(namePrefix)
@@ -156,16 +148,16 @@ export class ExampleTestHelper {
    * Replaces all UUID IDs with a zero UUID to make snapshots consistent.
    * Handles nested objects and arrays recursively.
    *
-   * @param data - The data to normalize (any type)
+   * @param data - The data to normalize
    * @returns A copy of the data with normalized IDs
    */
-  static normalizeIds(data: any): any {
+  static normalizeIds<T>(data: T): T {
     if (Array.isArray(data)) {
-      return data.map((item) => this.normalizeIds(item));
+      return data.map((item) => this.normalizeIds(item)) as T;
     }
 
     if (data && typeof data === "object") {
-      const normalized = { ...data };
+      const normalized: Record<string, unknown> = { ...(data as Record<string, unknown>) };
 
       // Normalize the id field if present
       if (normalized.id && typeof normalized.id === "string") {
@@ -179,7 +171,7 @@ export class ExampleTestHelper {
         }
       }
 
-      return normalized;
+      return normalized as T;
     }
 
     return data;
@@ -194,13 +186,13 @@ export class ExampleTestHelper {
    * @param data - The data to normalize
    * @returns A copy of the data with normalized timestamps
    */
-  static normalizeTimestamps(data: any): any {
+  static normalizeTimestamps<T>(data: T): T {
     if (Array.isArray(data)) {
-      return data.map((item) => this.normalizeTimestamps(item));
+      return data.map((item) => this.normalizeTimestamps(item)) as T;
     }
 
     if (data && typeof data === "object") {
-      const normalized = { ...data };
+      const normalized: Record<string, unknown> = { ...(data as Record<string, unknown>) };
 
       // Normalize timestamp fields
       if (normalized.createdAt) {
@@ -217,7 +209,7 @@ export class ExampleTestHelper {
         }
       }
 
-      return normalized;
+      return normalized as T;
     }
 
     return data;
@@ -231,7 +223,7 @@ export class ExampleTestHelper {
    * @param data - The data to normalize
    * @returns A copy of the data with all fields normalized
    */
-  static normalizeForSnapshot(data: any): any {
+  static normalizeForSnapshot<T>(data: T): T {
     return this.normalizeTimestamps(this.normalizeIds(data));
   }
 }

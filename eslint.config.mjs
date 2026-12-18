@@ -30,8 +30,9 @@ export default defineConfig(
       globals: { ...globals.node },
     },
     rules: {
-      // Production code has no unexplained `any`: the few that remain carry an
-      // inline disable saying why. Tests are relaxed below.
+      // No unexplained `any`, tests included: the few that remain carry an
+      // inline disable saying why. SDK and hosted-mcp tests have typed helpers
+      // in `__tests__/tool-harness.ts`.
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -52,16 +53,5 @@ export default defineConfig(
   {
     files: ["**/__tests__/**", "**/*.test.ts", "tests/**", "**/jest*.ts"],
     languageOptions: { globals: { ...globals.jest } },
-    rules: {
-      // Mocks and fixtures lean on `any`; surface it without failing lint.
-      "@typescript-eslint/no-explicit-any": "warn",
-    },
-  },
-  {
-    // Cleared: these packages' tests use typed helpers (each has a
-    // `__tests__/tool-harness.ts`) instead of `any`. Move each workspace up
-    // here as its tests reach zero.
-    files: ["packages/mcp-server-sdk/**", "packages/hosted-mcp/**"],
-    rules: { "@typescript-eslint/no-explicit-any": "error" },
   },
 );

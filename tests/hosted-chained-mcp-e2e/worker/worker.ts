@@ -77,14 +77,14 @@ export class UmbracoMcpAgent extends McpAgent<HostedMcpEnv, unknown, AuthProps> 
     // Create the main server with template tools
     this.server = await createPerRequestServer(
       serverOptions,
-      (this as any).env,
+      this.env,
       this.props!,
     );
 
     // Register proxied demo tools via in-process chaining
     await registerChainedTools({
       server: this.server,
-      env: (this as any).env,
+      env: this.env,
       props: this.props!,
       chainedServer: demoChainedServer,
       fetchUser: false,
@@ -99,9 +99,9 @@ export class UmbracoMcpAgent extends McpAgent<HostedMcpEnv, unknown, AuthProps> 
 const provider = new OAuthProvider({
   apiRoute: "/mcp",
   apiHandler: createSiteRoutingApiHandler(
-    UmbracoMcpAgent.serve("/mcp", { binding: "MCP_AGENT" }) as any
-  ) as any,
-  defaultHandler: createDefaultHandler(options) as any,
+    UmbracoMcpAgent.serve("/mcp", { binding: "MCP_AGENT" }) as Parameters<typeof createSiteRoutingApiHandler>[0]
+  ),
+  defaultHandler: createDefaultHandler(options),
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   clientRegistrationEndpoint: "/register",
