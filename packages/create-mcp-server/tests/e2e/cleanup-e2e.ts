@@ -11,7 +11,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { Connection, Request } from "tedious";
+import { Connection, Request, type ConnectionConfiguration } from "tedious";
 
 const MANIFEST_PATH = path.join(os.tmpdir(), "mcp-e2e-manifest.json");
 
@@ -24,7 +24,7 @@ function parseTediousConfig(connStr: string) {
   }
   const serverRaw = parts.get("server") ?? "localhost";
   const [host, portStr] = serverRaw.includes(",") ? serverRaw.split(",") : [serverRaw, "1433"];
-  const config: Record<string, unknown> = {
+  const config: ConnectionConfiguration = {
     server: host,
     options: { port: parseInt(portStr, 10), encrypt: false, trustServerCertificate: parts.get("trustservercertificate")?.toLowerCase() === "true", database: "master" },
   };
@@ -37,7 +37,7 @@ function parseTediousConfig(connStr: string) {
 function execSql(connStr: string, sql: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const config = parseTediousConfig(connStr);
-    const connection = new Connection(config as Parameters<typeof Connection>[0]);
+    const connection = new Connection(config);
     connection.on("connect", (err) => {
       if (err) return reject(err);
       const request = new Request(sql, (reqErr) => { connection.close(); if (reqErr) reject(reqErr); else resolve(); });
