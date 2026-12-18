@@ -1,3 +1,7 @@
+/* eslint-disable @typescript-eslint/no-explicit-any --
+ * Normalises arbitrary API JSON for snapshots. The public helpers take and
+ * return `any` so a test can index into the result without casting, and
+ * changing that would break consumers' tests. */
 /**
  * Snapshot Result Helpers
  *
@@ -279,7 +283,7 @@ export function normalizeErrorResponse(result: CallToolResult): CallToolResult {
 
   if (result.structuredContent && typeof result.structuredContent === "object") {
     const normalized = { ...result };
-    const content = normalized.structuredContent as any;
+    const content = normalized.structuredContent as { traceId?: unknown };
     if (content.traceId && typeof content.traceId === "string") {
       content.traceId = content.traceId.replace(TRACE_ID_PATTERN, "normalized-trace-id");
     }

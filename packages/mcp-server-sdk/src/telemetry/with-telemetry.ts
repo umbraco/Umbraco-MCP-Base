@@ -31,7 +31,7 @@ import { ConfirmationTimeoutError } from "../helpers/elicitation.js";
 import { ToolValidationError } from "../helpers/tool-validation-error.js";
 import { UmbracoApiError } from "../helpers/api-call-helpers.js";
 import { isDryRunEnabled } from "../helpers/dry-run.js";
-import { resolveToolCallParams } from "../helpers/tool-call-params.js";
+import { resolveToolCallParams, type ToolCallbackFn } from "../helpers/tool-call-params.js";
 import {
   getTelemetryAdapter,
   type SpanAttributes,
@@ -256,8 +256,8 @@ export function withTelemetry<
 
   return {
     ...tool,
-    handler: (async (...params: any[]) => {
-      const { context } = resolveToolCallParams(params) as { context: any };
+    handler: (async (...params: unknown[]) => {
+      const { context } = resolveToolCallParams(params);
 
       const attributes: SpanAttributes = {
         ...staticAttributes,
@@ -270,7 +270,7 @@ export function withTelemetry<
         attributes[TelemetryAttributes.COLLECTION] = collection;
       }
 
-      const sessionId = context?.sessionId;
+      const sessionId = (context as { sessionId?: unknown } | undefined)?.sessionId;
       if (typeof sessionId === "string" && sessionId.length > 0) {
         attributes[TelemetryAttributes.MCP_SESSION_ID] = sessionId;
       }
@@ -287,7 +287,7 @@ export function withTelemetry<
         handlerStarted = true;
         let result: unknown;
         try {
-          result = await (originalHandler as (...a: any[]) => any)(...params);
+          result = await (originalHandler as ToolCallbackFn)(...params);
         } catch (error) {
           observe(() => {
             span.setAttribute(TelemetryAttributes.OUTCOME, classifyThrown(error));

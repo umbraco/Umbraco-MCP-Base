@@ -85,7 +85,7 @@ export interface GenerateContextOptions {
  * @returns Markdown string
  */
 export function generateContextFile(
-  collections: ToolCollectionExport<any>[],
+  collections: ToolCollectionExport[],
   options?: GenerateContextOptions
 ): string {
   const serverName = options?.serverName ?? "Umbraco MCP Server";

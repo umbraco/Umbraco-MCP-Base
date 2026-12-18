@@ -30,9 +30,9 @@ export default defineConfig(
       globals: { ...globals.node },
     },
     rules: {
-      // The codebase predates linting and uses `any` widely; surface it
-      // without failing the build. Tighten to "error" as usage is cleaned up.
-      "@typescript-eslint/no-explicit-any": "warn",
+      // Production code has no unexplained `any`: the few that remain carry an
+      // inline disable saying why. Tests are relaxed below.
+      "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
@@ -52,5 +52,9 @@ export default defineConfig(
   {
     files: ["**/__tests__/**", "**/*.test.ts", "tests/**", "**/jest*.ts"],
     languageOptions: { globals: { ...globals.jest } },
+    rules: {
+      // Mocks and fixtures lean on `any`; surface it without failing lint.
+      "@typescript-eslint/no-explicit-any": "warn",
+    },
   },
 );
