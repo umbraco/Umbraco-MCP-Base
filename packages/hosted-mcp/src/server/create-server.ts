@@ -42,6 +42,7 @@ import {
   TelemetryAttributes,
   SERVER_INFORMATION_PATH,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   type TelemetrySpan,
   type ToolCollectionExport,
   type ToolModeDefinition,
@@ -956,6 +957,11 @@ async function initPerRequestServer(
   // this is a no-op — see registerChainedTools() for the other half of
   // this guarantee.
   useDraft202012ToolSchemas(server);
+  // Input-schema rejections happen in the MCP SDK before any tool decorator
+  // runs, so they get their own span. Carries this request's tenant/region,
+  // and covers chained tools registered on this server later too
+  // (`registerChainedTools` calls it again; the second call is a no-op).
+  useInputValidationTelemetry(server, requestTelemetry);
 
   console.log(
     `[mcp-hosted] createPerRequestServer:done id=${traceId} mode=full tools=${registeredCount} site=${safeSiteId} elapsedMs=${Date.now() - initStartedAt}`

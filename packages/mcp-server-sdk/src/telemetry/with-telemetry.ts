@@ -37,7 +37,7 @@ import {
   type SpanAttributes,
   type TelemetrySpan,
 } from "./adapter.js";
-import { getToolCollection } from "./tool-collection-registry.js";
+import { getToolCollection, recordToolSlices } from "./tool-collection-registry.js";
 import { applyRequestTelemetryAttributes } from "./request-context.js";
 import { TelemetryAttributes, TOOLS_CALL_METHOD, type ToolOutcome } from "./attributes.js";
 
@@ -253,6 +253,9 @@ export function withTelemetry<
   if (tool.slices?.length) {
     staticAttributes[TelemetryAttributes.SLICES] = tool.slices.join(",");
   }
+  // For `useInputValidationTelemetry`, whose span is emitted before this
+  // handler ever runs and from a registry entry without slices.
+  recordToolSlices(tool.name, tool.slices);
 
   return {
     ...tool,
