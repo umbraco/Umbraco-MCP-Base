@@ -1,56 +1,60 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { z } from "zod";
-import type { ToolCollectionExport, ToolDefinition, ToolModeDefinition } from "@umbraco-cms/mcp-server-sdk";
+import type { ToolCollectionExport, ToolModeDefinition } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { AuthProps, ConsentChoices } from "../../types/auth.js";
+import type { RegisterChainedToolsOptions } from "../register-chained-tools.js";
+import type { TestTool } from "./tool-harness.js";
 
 // ============================================================================
 // Mocks
 // ============================================================================
 
 // Mock createFetchClientFromKV
-const mockFetchClient = jest.fn<any>();
+const mockFetchClient = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../http/umbraco-fetch-client.js", () => ({
-  createFetchClientFromKV: jest.fn<any>().mockResolvedValue(mockFetchClient),
-  createUmbracoFetchClient: jest.fn<any>(),
+  createFetchClientFromKV: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(mockFetchClient),
+  createUmbracoFetchClient: jest.fn<(...args: unknown[]) => unknown>(),
   CAPTURE_RAW_HTTP_RESPONSE: { returnFullResponse: true },
 }));
 
 // Mock loadWorkerConfig
 jest.unstable_mockModule("../../config/worker-config.js", () => ({
-  loadWorkerConfig: jest.fn<any>().mockReturnValue({}),
-  loadSiteConfig: jest.fn<any>(),
+  loadWorkerConfig: jest.fn<(...args: unknown[]) => unknown>().mockReturnValue({}),
+  loadSiteConfig: jest.fn<(...args: unknown[]) => unknown>(),
 }));
 
 // The admin config (env + site overrides) the main server resolved, when a
 // test sets one; `undefined` makes the helper fall back to `loadWorkerConfig`.
-const mockGetServerAdminConfig = jest.fn<any>().mockReturnValue(undefined);
+const mockGetServerAdminConfig = jest.fn<(...args: unknown[]) => unknown>().mockReturnValue(undefined);
 
 jest.unstable_mockModule("../create-server.js", () => ({
   getServerAdminConfig: mockGetServerAdminConfig,
   // The mock server was never built by `createPerRequestServer`, so it has no
   // session store values; the wrapper is then a pass-through.
-  getServerSessionContext: jest.fn<any>().mockReturnValue(undefined),
+  getServerSessionContext: jest.fn<(...args: unknown[]) => unknown>().mockReturnValue(undefined),
   withRequestSessionContext: (handler: unknown) => handler,
 }));
 
 // Track registered tools on the mock server
-let registeredTools: Array<{ name: string; description: string; inputSchema: any }> = [];
+let registeredTools: Array<{ name: string; description: string; inputSchema: z.ZodObject<z.ZodRawShape> }> = [];
 
-function createMockServer() {
+type McpServer = RegisterChainedToolsOptions["server"];
+
+function createMockServer(): McpServer {
   registeredTools = [];
   return {
-    registerTool: jest.fn<any>().mockImplementation((name: string, config: any) => {
+    registerTool: jest.fn((name: string, config: { description: string; inputSchema: z.ZodObject<z.ZodRawShape> }) => {
       registeredTools.push({ name, description: config.description, inputSchema: config.inputSchema });
     }),
-  };
+  } as unknown as McpServer;
 }
 
 function createMockTool(
   name: string,
   slices: string[] = ["read"],
   inputSchema: Record<string, unknown> = {},
-): ToolDefinition<any, any> {
+): TestTool {
   return {
     name,
     description: `Test tool: ${name}`,
@@ -62,7 +66,7 @@ function createMockTool(
 
 function createMockCollection(
   name: string,
-  tools: ToolDefinition<any, any>[],
+  tools: TestTool[],
 ): ToolCollectionExport {
   return {
     metadata: {
@@ -130,7 +134,7 @@ describe("registerChainedTools", () => {
   it("registers proxied tools from a chained server", async () => {
     const server = createMockServer();
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer,
@@ -156,7 +160,7 @@ describe("registerChainedTools", () => {
     const server = createMockServer();
 
     await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer: {
@@ -180,7 +184,7 @@ describe("registerChainedTools", () => {
     };
 
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps({ consentChoices: consent }),
       chainedServer,
@@ -200,7 +204,7 @@ describe("registerChainedTools", () => {
     };
 
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps({ consentChoices: consent }),
       chainedServer,
@@ -230,10 +234,10 @@ describe("registerChainedTools", () => {
 
     async function registered(consent: ConsentChoices): Promise<string[]> {
       await registerChainedTools({
-        server: createMockServer() as any,
+        server: createMockServer(),
         env: createMockEnv(),
         props: createMockProps({ consentChoices: consent }),
-        chainedServer: readAndListServer as any,
+        chainedServer: readAndListServer,
         fetchUser: false,
       });
       return registeredTools.map((t) => t.name).sort();
@@ -277,12 +281,12 @@ describe("registerChainedTools", () => {
       collections: [{
         metadata: { name: "broken", displayName: "Broken", description: "Broken" },
         tools: () => { throw new Error("Kaboom"); },
-      }] as any,
+      }],
     };
 
     const consoleSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer: brokenServer,
@@ -299,7 +303,7 @@ describe("registerChainedTools", () => {
     const server = createMockServer();
 
     await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer,
@@ -314,7 +318,7 @@ describe("registerChainedTools", () => {
     const server = createMockServer();
 
     await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer,
@@ -332,7 +336,7 @@ describe("registerChainedTools", () => {
     // A collection that only exposes its tool to users with the content section.
     const gatedCollection: ToolCollectionExport = {
       metadata: { name: "notification", displayName: "notification", description: "Gated" },
-      tools: (user: any) => {
+      tools: (user) => {
         seenUsers.push(user);
         return user.allowedSections.includes("content") ? [notificationTool] : [];
       },
@@ -340,7 +344,7 @@ describe("registerChainedTools", () => {
     const server = createMockServer();
 
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer: { ...chainedServer, collections: [gatedCollection, analyticsCollection] },
@@ -359,7 +363,7 @@ describe("registerChainedTools", () => {
     const mockClientFactory = jest.fn(() => ({ someClient: true }));
 
     const count = await registerChainedTools({
-      server: server as any,
+      server,
       env: createMockEnv(),
       props: createMockProps(),
       chainedServer: { ...chainedServer, clientFactory: mockClientFactory },
@@ -376,7 +380,7 @@ describe("registerChainedTools", () => {
       const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
       try {
         const count = await registerChainedTools({
-          server: server as any,
+          server,
           env: createMockEnv(),
           props: createMockProps({ viaRouter: true }),
           chainedServer,
@@ -397,7 +401,7 @@ describe("registerChainedTools", () => {
       const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
       try {
         const count = await registerChainedTools({
-          server: createMockServer() as any,
+          server: createMockServer(),
           env: { ...createMockEnv(), OAUTH_KV: { name: "own" } as unknown as KVNamespace } as HostedMcpEnv,
           props: createMockProps({ viaRouter: true }),
           chainedServer,
@@ -419,7 +423,7 @@ describe("registerChainedTools", () => {
       const env = { ...createMockEnv(), OAUTH_KV: ownStore, OAUTH_KV_SHARED: {} as KVNamespace } as HostedMcpEnv;
 
       const count = await registerChainedTools({
-        server: createMockServer() as any,
+        server: createMockServer(),
         env,
         props: createMockProps({ viaRouter: false }),
         chainedServer,

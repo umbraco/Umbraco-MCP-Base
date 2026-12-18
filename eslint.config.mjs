@@ -58,10 +58,10 @@ export default defineConfig(
     },
   },
   {
-    // Cleared: the SDK's tests use the typed helpers in
-    // `src/helpers/__tests__/tool-harness.ts` instead of `any`. Move each
-    // workspace up here as its tests reach zero.
-    files: ["packages/mcp-server-sdk/**"],
+    // Cleared: these packages' tests use typed helpers (each has a
+    // `__tests__/tool-harness.ts`) instead of `any`. Move each workspace up
+    // here as its tests reach zero.
+    files: ["packages/mcp-server-sdk/**", "packages/hosted-mcp/**"],
     rules: { "@typescript-eslint/no-explicit-any": "error" },
   },
 );
