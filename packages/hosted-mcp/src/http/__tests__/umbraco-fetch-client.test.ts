@@ -9,7 +9,7 @@ import { getStoredUmbracoToken } from "../../auth/token-storage.js";
 
 // Mock global fetch
 const mockFetch = jest.fn<typeof fetch>();
-(globalThis as any).fetch = mockFetch;
+globalThis.fetch = mockFetch;
 
 function createJsonResponse(
   status: number,
@@ -396,9 +396,9 @@ describe("createUmbracoFetchClient", () => {
             UMBRACO_OAUTH_CLIENT_ID: "client-id",
             UMBRACO_OAUTH_CLIENT_SECRET: "client-secret",
             COOKIE_ENCRYPTION_KEY: "key",
-            OAUTH_KV: mockKV as any,
-            MCP_AGENT: {} as any,
-            OAUTH_PROVIDER: {} as any,
+            OAUTH_KV: mockKV as unknown as KVNamespace,
+            MCP_AGENT: {} as DurableObjectNamespace,
+            OAUTH_PROVIDER: {} as HostedMcpEnv["OAUTH_PROVIDER"],
           },
           tokenKey: "test-key",
           refreshToken: "old-refresh-token",

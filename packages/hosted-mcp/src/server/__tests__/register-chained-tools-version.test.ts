@@ -1,19 +1,22 @@
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
-import { isAtLeast, type ToolCollectionExport, type ToolDefinition } from "@umbraco-cms/mcp-server-sdk";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { isAtLeast, type ToolCollectionExport } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { AuthProps } from "../../types/auth.js";
+import type { RegisterChainedToolsOptions } from "../register-chained-tools.js";
+import { firstText, type TestTool } from "./tool-harness.js";
 
 // The session wrapper and `getServerSessionContext` are deliberately the real
 // ones here (unlike register-chained-tools.test.ts): this file covers how the
 // connected Umbraco version reaches a chained in-process collection.
 jest.unstable_mockModule("../../http/umbraco-fetch-client.js", () => ({
-  createFetchClientFromKV: jest.fn<any>().mockResolvedValue(jest.fn()),
-  createUmbracoFetchClient: jest.fn<any>(),
+  createFetchClientFromKV: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(jest.fn()),
+  createUmbracoFetchClient: jest.fn<(...args: unknown[]) => unknown>(),
   CAPTURE_RAW_HTTP_RESPONSE: { returnFullResponse: true },
 }));
 jest.unstable_mockModule("../../config/worker-config.js", () => ({
-  loadWorkerConfig: jest.fn<any>().mockReturnValue({}),
-  loadSiteConfig: jest.fn<any>(),
+  loadWorkerConfig: jest.fn<(...args: unknown[]) => unknown>().mockReturnValue({}),
+  loadSiteConfig: jest.fn<(...args: unknown[]) => unknown>(),
 }));
 
 // Per-test session values, standing in for what `createPerRequestServer` stores.
@@ -24,7 +27,7 @@ jest.unstable_mockModule("../create-server.js", () => ({
   getServerSessionContext: () => sessionValues,
 }));
 
-const gatedTool: ToolDefinition<any, any> = {
+const gatedTool: TestTool = {
   name: "save-and-publish",
   description: "Gated on 17.6",
   slices: ["read"],
@@ -63,15 +66,15 @@ describe("registerChainedTools: connected Umbraco version", () => {
 
   /** Registers the chained server on a mock server whose session carries `version`. */
   async function register(version: string | undefined) {
-    const registered = new Map<string, (...args: any[]) => Promise<any>>();
+    const registered = new Map<string, (...args: unknown[]) => Promise<CallToolResult>>();
     const server = {
-      registerTool: jest.fn<any>().mockImplementation((name: string, _config: any, handler: any) => {
+      registerTool: jest.fn((name: string, _config: unknown, handler: (...args: unknown[]) => Promise<CallToolResult>) => {
         registered.set(name, handler);
       }),
     };
     sessionValues = version ? { umbracoVersion: version } : {};
     const count = await registerChainedTools({
-      server: server as any,
+      server: server as unknown as RegisterChainedToolsOptions["server"],
       env,
       props,
       chainedServer,
@@ -87,7 +90,7 @@ describe("registerChainedTools: connected Umbraco version", () => {
     const handler = registered.get("demo--save-and-publish");
     expect(handler).toBeDefined();
     const result = await handler!({}, {});
-    expect(result.content[0].text).toBe("published");
+    expect(firstText(result)).toBe("published");
   });
 
   it("does not list or serve the gated tool for a 17.5 site", async () => {
