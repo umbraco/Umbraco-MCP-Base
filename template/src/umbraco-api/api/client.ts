@@ -12,7 +12,6 @@
  * For eval tests, USE_MOCK_API=true uses the built-in mock store (eval subprocess, no MSW).
  */
 
-import { v4 as uuid } from "uuid";
 import {
   UmbracoManagementClient,
   type HttpResponse,
@@ -46,7 +45,7 @@ function initializeMockData() {
     ];
 
     sampleItems.forEach((item) => {
-      const id = uuid();
+      const id = crypto.randomUUID();
       const now = new Date().toISOString();
       mockItems.set(id, { ...item, id, createdAt: now, updatedAt: now });
     });
@@ -111,7 +110,7 @@ function handleMockRequest<T>(config: RequestConfig): HttpResponse<T> {
   // POST /item - Create item
   if (method === "post" && path === "/item") {
     const body = (typeof data === "string" ? JSON.parse(data) : data) as MockItemInput;
-    const id = uuid();
+    const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const newItem: MockItem = { id, name: body.name, description: body.description || null, isActive: body.isActive ?? true, createdAt: now, updatedAt: now };
     mockItems.set(id, newItem);
