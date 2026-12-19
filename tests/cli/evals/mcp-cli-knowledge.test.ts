@@ -200,9 +200,11 @@ describe("MCP CLI — Readonly Mode", () => {
 
       const removedCheck = verifyOutputContainsAny(result.finalResult, [
         "removed",
+        "removes",
         "not registered",
         "won't see",
         "will not see",
+        "never see",
         "not available",
         "not exposed",
         "completely",

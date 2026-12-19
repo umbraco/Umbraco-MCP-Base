@@ -218,8 +218,17 @@ Compare the two tools: what parameters does each accept? Which one is read-only?
 
       expect(result.success).toBe(true);
 
-      const bashCalls = result.toolCalls.filter((tc) => tc.name === "Bash");
-      expect(bashCalls.length).toBeGreaterThanOrEqual(2);
+      // The agent may describe both tools in one Bash call or two; check what
+      // the commands covered, not how many there were.
+      const bashCommands = result.toolCalls
+        .filter((tc) => tc.name === "Bash")
+        .map((tc) => {
+          const input = tc.input as { command?: unknown } | null;
+          return typeof input?.command === "string" ? input.command : "";
+        })
+        .join("\n");
+      expect(bashCommands).toContain("get-example");
+      expect(bashCommands).toContain("create-example");
 
       const check = verifyOutputContainsAny(result.finalResult, [
         "id",
