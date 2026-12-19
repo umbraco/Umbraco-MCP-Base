@@ -15,7 +15,6 @@
  * ```
  */
 
-import { z } from "zod";
 import { createItemBody } from "../../../../api/generated/exampleApi.zod.js";
 import { getClient } from "../../../../api/client.js";
 
@@ -100,9 +99,9 @@ export class ExampleBuilder {
     const client = getClient();
     // returnFullResponse gets the full HttpResponse (status + headers); without it
     // customInstance just returns parsed data.
-    const response: any = await client.createItem(payload, {
+    const response = (await client.createItem(payload, {
       returnFullResponse: true,
-    } as any);
+    })) as { status: number; statusText?: string; headers?: Record<string, string> };
 
     // Check for success (201 Created)
     if (response.status !== 201) {
@@ -125,8 +124,7 @@ export class ExampleBuilder {
     // Fetch the created item to store full details
     try {
       // Without returnFullResponse, it returns the data directly
-      const getResponse: any = await client.getItemById(this.createdId);
-      this.createdItem = getResponse as ExampleItemResponse;
+      this.createdItem = (await client.getItemById(this.createdId)) as ExampleItemResponse;
     } catch {
       // If we can't fetch it, that's okay - we have the ID
     }

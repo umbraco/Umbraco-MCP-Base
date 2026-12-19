@@ -5,10 +5,12 @@
 import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
   ExampleBuilder,
   ExampleTestHelper,
 } from "./setup.js";
 import { encodeCursor } from "@umbraco-cms/mcp-server-sdk";
+import type { CursorPaginatedResult } from "@umbraco-cms/mcp-server-sdk/testing";
 import listExamplesTool from "../get/list-examples.js";
 
 describe("list-examples", () => {
@@ -30,7 +32,7 @@ describe("list-examples", () => {
     const result = await listExamplesTool.handler({}, context);
 
     expect(result.structuredContent).toBeDefined();
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(listExamplesTool, result);
     expect(content.total).toBeGreaterThanOrEqual(3);
     expect(content.items).toBeDefined();
     expect(Array.isArray(content.items)).toBe(true);
@@ -46,7 +48,8 @@ describe("list-examples", () => {
       context
     );
 
-    const content = result.structuredContent as any;
+    // Cursor pagination adds `nextCursor`, which the tool's declared output type doesn't include
+    const content = validateToolResponse(listExamplesTool, result) as CursorPaginatedResult;
     expect(content.items.length).toBe(2);
     expect(content.nextCursor).toBeDefined();
   });

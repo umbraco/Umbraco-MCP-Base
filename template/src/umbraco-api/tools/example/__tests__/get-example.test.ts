@@ -5,8 +5,8 @@
 import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
   ExampleBuilder,
-  ExampleTestHelper,
 } from "./setup.js";
 import getExampleTool from "../get/get-example.js";
 
@@ -28,7 +28,7 @@ describe("get-example", () => {
     );
 
     expect(result.structuredContent).toBeDefined();
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(getExampleTool, result);
     expect(content.name).toBe("Test Get Item");
     expect(content.description).toBe("Get test");
   });

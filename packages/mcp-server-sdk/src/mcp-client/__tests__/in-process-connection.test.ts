@@ -6,9 +6,10 @@
 
 import { describe, it, expect } from "@jest/globals";
 import { z } from "zod";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { InProcessConnection } from "../in-process-connection.js";
 import type { ToolCollectionExport } from "../../types/tool-collection.js";
-import type { ToolDefinition } from "../../types/tool-definition.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
 import {
   UMBRACO_VERSION_CONTEXT_KEY,
   getUmbracoVersion,
@@ -20,11 +21,19 @@ import {
   runWithRequestContext,
 } from "../../request-context/async-request-context.js";
 
+/** The parts of a listed JSON Schema these tests inspect. */
+interface JsonSchema {
+  $schema?: string;
+  properties: Record<string, unknown>;
+  required?: string[];
+  additionalProperties?: unknown;
+}
+
 function createToolDef(
-  overrides: Partial<ToolDefinition<any, any, any>> &
-    Pick<ToolDefinition<any, any, any>, "name" | "description" | "slices" | "handler">,
-): ToolDefinition<any, any, any> {
-  return overrides as ToolDefinition<any, any, any>;
+  overrides: Partial<AnyToolDefinition> &
+    Pick<AnyToolDefinition, "name" | "description" | "slices" | "handler">,
+): AnyToolDefinition {
+  return overrides;
 }
 
 const echoCollection: ToolCollectionExport = {
@@ -204,7 +213,7 @@ describe("InProcessConnection", () => {
         description: "Tools that depend on user context",
       },
       tools: (user: { role: string }) => {
-        const tools: ToolDefinition<any, any, any>[] = [
+        const tools: AnyToolDefinition[] = [
           createToolDef({
             name: "read-data",
             description: "Read data",
@@ -310,7 +319,7 @@ describe("InProcessConnection inputSchema conversion", () => {
             createToolDef({
               name: "t",
               description: "t",
-              inputSchema: inputSchema as any,
+              inputSchema,
               slices: ["read"],
               handler: async () => ({ content: [] }),
             }),
@@ -319,7 +328,7 @@ describe("InProcessConnection inputSchema conversion", () => {
       ],
     });
     const { tools } = await connection.listTools();
-    return tools[0].inputSchema as any;
+    return tools[0].inputSchema as unknown as JsonSchema;
   };
 
   it("leaves defaulted fields out of required and pins draft 2020-12", async () => {
@@ -337,7 +346,7 @@ describe("InProcessConnection inputSchema conversion", () => {
 });
 
 describe("InProcessConnection schema handling", () => {
-  const connect = (tool: Partial<ToolDefinition<any, any, any>>) =>
+  const connect = (tool: Partial<AnyToolDefinition>) =>
     new InProcessConnection({
       transport: "in-process",
       name: "test",
@@ -387,14 +396,14 @@ describe("InProcessConnection schema handling", () => {
   it("honours the deprecated schema alias for listing and validation", async () => {
     const connection = connect({ schema: { id: z.string(), n: z.number().default(1) } });
     const { tools } = await connection.listTools();
-    expect((tools[0].inputSchema as any).required).toEqual(["id"]);
+    expect((tools[0].inputSchema as unknown as JsonSchema).required).toEqual(["id"]);
     expect(await callArgs(connection, { id: "x" })).toEqual({ id: "x", n: 1 });
   });
 
   it("lists the output schema, left open to additive fields", async () => {
     const connection = connect({ outputSchema: z.object({ id: z.string() }) });
     const { tools } = await connection.listTools();
-    const output = tools[0].outputSchema as any;
+    const output = tools[0].outputSchema as unknown as JsonSchema;
     expect(output.required).toEqual(["id"]);
     expect(output.additionalProperties).toBeUndefined();
   });
@@ -423,7 +432,7 @@ function createVersionedCollection(seenExtras: unknown[] = []): ToolCollectionEx
   return {
     metadata: { name: "versioned", displayName: "Versioned", description: "" },
     tools: (_user, options) => {
-      const tools: ToolDefinition<any, any, any>[] = [
+      const tools: AnyToolDefinition[] = [
         createToolDef({ name: "report", description: "Reports extra", slices: ["read"], handler: reportExtra }),
       ];
       if (isAtLeast(options?.umbracoVersion, 17, 6)) {
@@ -615,7 +624,7 @@ describe("InProcessConnection request-scoped context", () => {
               name: "outer",
               description: "Chains to inner with no context",
               slices: ["read"],
-              handler: async () => connection.callTool("inner", {}) as any,
+              handler: async () => (await connection.callTool("inner", {})) as CallToolResult,
             }),
             createToolDef({
               name: "inner",

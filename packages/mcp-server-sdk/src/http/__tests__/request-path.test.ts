@@ -19,11 +19,11 @@ function tokenResponse(): Response {
 
 beforeEach(() => {
   mockFetch.mockReset();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
 });
 
 afterEach(() => {
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 // Issue #447: tool inputs are only checked for control characters, so the

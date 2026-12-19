@@ -247,8 +247,8 @@ const provider = new OAuthProvider({
   apiRoute: ["/mcp", "/at/"],
   apiHandler: createSiteRoutingApiHandler(
     UmbracoMcpAgent.serve("/mcp", { binding: "MCP_AGENT" }) as { fetch: (r: Request, e: HostedMcpEnv, c: ExecutionContext) => Promise<Response> }
-  ) as any,
-  defaultHandler: createDefaultHandler(options) as any,
+  ),
+  defaultHandler: createDefaultHandler(options),
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   clientRegistrationEndpoint: "/register",

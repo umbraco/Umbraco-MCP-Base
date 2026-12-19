@@ -19,6 +19,7 @@ import {
 } from "../async-request-context.js";
 import { UmbracoManagementClient, setCustomTransport } from "../../http/umbraco-fetch-client.js";
 import { configureApiClient, getApiClient } from "../../helpers/api-call-helpers.js";
+import type { ClientProvider } from "../../helpers/api-call-helpers.js";
 import { setServerRef, getServerRef, clearServerRef } from "../../helpers/server-ref.js";
 import { InProcessConnection } from "../../mcp-client/in-process-connection.js";
 import type { ToolCollectionExport } from "../../types/tool-collection.js";
@@ -31,7 +32,7 @@ const fakeServer = (name: string) => ({ name }) as unknown as Server;
 afterEach(() => {
   resetRequireRequestContext();
   setCustomTransport(null);
-  configureApiClient(null as any);
+  configureApiClient(null as unknown as ClientProvider);
   clearServerRef();
 });
 
@@ -139,7 +140,7 @@ describe("InProcessConnection.callTool and the API client", () => {
           await Promise.resolve();
           return { content: [{ type: "text" as const, text: String(getApiClient()) }] };
         },
-      } as any,
+      },
     ],
   };
 

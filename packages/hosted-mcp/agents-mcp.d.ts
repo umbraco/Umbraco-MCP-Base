@@ -29,6 +29,7 @@ declare module "agents/mcp" {
      * etc.). Typed as `any` because the precise shape comes from the Workers
      * runtime types which are environment-specific.
      */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ctx: any;
     abstract server: McpServer;
     abstract init(): Promise<void>;

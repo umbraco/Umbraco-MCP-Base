@@ -14,7 +14,7 @@
 
 import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import type { ProblemDetails } from "../problem-details.js";
-import type { HttpResponse } from "../api-call-helpers.js";
+import type { HttpResponse, UmbracoApiError as ApiError } from "../api-call-helpers.js";
 
 // Store original console.warn
 const originalConsoleWarn = console.warn;
@@ -36,6 +36,11 @@ function createMockHttpResponse<T>(
     statusText,
     data,
   };
+}
+
+// An error body the API might send that isn't ProblemDetails (null, a string, a partial object)
+function rawBody(body: unknown): ProblemDetails {
+  return body as ProblemDetails;
 }
 
 // Mock client for testing
@@ -95,7 +100,7 @@ describe("API Call Helpers", () => {
 
   beforeEach(() => {
     consoleWarnings = [];
-    console.warn = jest.fn((...args: any[]) => {
+    console.warn = jest.fn((...args: unknown[]) => {
       consoleWarnings.push(args.join(" "));
     });
   });
@@ -280,15 +285,15 @@ describe("API Call Helpers", () => {
     it("should use statusText as the title when response data is empty", async () => {
       const { processVoidResponse, UmbracoApiError } = await getApiHelpersModule();
 
-      const response = createMockHttpResponse(404, null as any, "Not Found");
+      const response = createMockHttpResponse(404, rawBody(null), "Not Found");
 
       try {
         processVoidResponse(response);
         fail("Expected to throw");
       } catch (e) {
         expect(e).toBeInstanceOf(UmbracoApiError);
-        expect((e as any).problemDetails.title).toBe("Not Found");
-        expect((e as any).problemDetails.status).toBe(404);
+        expect((e as ApiError).problemDetails.title).toBe("Not Found");
+        expect((e as ApiError).problemDetails.status).toBe(404);
       }
     });
 
@@ -304,15 +309,15 @@ describe("API Call Helpers", () => {
         const { processVoidResponse, UmbracoApiError } = await getApiHelpersModule();
 
         try {
-          processVoidResponse(createMockHttpResponse(404, body as any, "Not Found"));
+          processVoidResponse(createMockHttpResponse(404, rawBody(body), "Not Found"));
           fail("Expected to throw");
         } catch (e) {
           expect(e).toBeInstanceOf(UmbracoApiError);
-          expect((e as any).problemDetails.status).toBe(404);
-          expect((e as any).problemDetails.detail).toBe(detail);
-          expect((e as any).problemDetails.title).toBe(title);
-          expect((e as any).message).toBe(message);
-          expect((e as any).message).not.toContain("undefined");
+          expect((e as ApiError).problemDetails.status).toBe(404);
+          expect((e as ApiError).problemDetails.detail).toBe(detail);
+          expect((e as ApiError).problemDetails.title).toBe(title);
+          expect((e as ApiError).message).toBe(message);
+          expect((e as ApiError).message).not.toContain("undefined");
         }
       });
     });
@@ -323,7 +328,7 @@ describe("API Call Helpers", () => {
       const transformError = jest.fn((pd: ProblemDetails) => pd);
 
       await executeVoidApiCallWithOptions(
-        () => Promise.resolve(createMockHttpResponse(502, {} as any, "Bad Gateway")),
+        () => Promise.resolve(createMockHttpResponse(502, {}, "Bad Gateway")),
         { transformError }
       ).catch(() => undefined);
 
@@ -334,10 +339,10 @@ describe("API Call Helpers", () => {
       const { processVoidResponse } = await getApiHelpersModule();
 
       try {
-        processVoidResponse(createMockHttpResponse(502, { status: 404 } as any, "Bad Gateway"));
+        processVoidResponse(createMockHttpResponse(502, rawBody({ status: 404 }), "Bad Gateway"));
         fail("Expected to throw");
       } catch (e) {
-        expect((e as any).problemDetails.status).toBe(404);
+        expect((e as ApiError).problemDetails.status).toBe(404);
       }
     });
 
@@ -345,10 +350,10 @@ describe("API Call Helpers", () => {
       const { processVoidResponse } = await getApiHelpersModule();
 
       try {
-        processVoidResponse(createMockHttpResponse(502, "x".repeat(2000) as any, "Bad Gateway"));
+        processVoidResponse(createMockHttpResponse(502, rawBody("x".repeat(2000)), "Bad Gateway"));
         fail("Expected to throw");
       } catch (e) {
-        expect((e as any).problemDetails.detail).toHaveLength(500);
+        expect((e as ApiError).problemDetails.detail).toHaveLength(500);
       }
     });
   });
@@ -374,14 +379,14 @@ describe("API Call Helpers", () => {
       configureApiClient(() => new MockApiClient());
 
       const error = await executeGetApiCall(() =>
-        Promise.resolve(createMockHttpResponse(502, body as any, "Bad Gateway"))
+        Promise.resolve(createMockHttpResponse(502, body, "Bad Gateway"))
       ).catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(UmbracoApiError);
-      expect((error as any).problemDetails.status).toBe(502);
-      expect((error as any).problemDetails.detail).toBe(detail);
-      expect((error as any).problemDetails.title).toBe(title);
-      expect((error as any).message).not.toContain("undefined");
+      expect((error as ApiError).problemDetails.status).toBe(502);
+      expect((error as ApiError).problemDetails.detail).toBe(detail);
+      expect((error as ApiError).problemDetails.title).toBe(title);
+      expect((error as ApiError).message).not.toContain("undefined");
     });
   });
 
@@ -443,7 +448,7 @@ describe("API Call Helpers", () => {
       configureApiClient(() => mockClient);
 
       await executeVoidApiCall((client: MockApiClient) =>
-        client.returnUndefined() as any
+        client.returnUndefined()
       );
 
       expect(consoleWarnings.some(w =>
@@ -505,7 +510,7 @@ describe("API Call Helpers", () => {
         fail("Expected to throw");
       } catch (e) {
         expect(e).toBeInstanceOf(UmbracoApiError);
-        expect((e as any).problemDetails.detail).toBe("Invalid ID format");
+        expect((e as ApiError).problemDetails.detail).toBe("Invalid ID format");
       }
     });
 
@@ -517,7 +522,7 @@ describe("API Call Helpers", () => {
 
       const directData = { id: "123" };
       await executeGetApiCall((client: MockApiClient) =>
-        client.returnDataDirectly(directData) as any
+        client.returnDataDirectly(directData)
       );
 
       expect(consoleWarnings.some(w =>
@@ -533,7 +538,7 @@ describe("API Call Helpers", () => {
 
       const directData = { id: "123", name: "Fallback" };
       const result = await executeGetApiCall((client: MockApiClient) =>
-        client.returnDataDirectly(directData) as any
+        client.returnDataDirectly(directData)
       );
 
       // Should still return the data as fallback
@@ -572,7 +577,7 @@ describe("API Call Helpers", () => {
     });
 
     it("should reject 202 without acceptedStatusCodes", async () => {
-      const { configureApiClient, executeVoidApiCallWithOptions, UmbracoApiError } = await getApiHelpersModule();
+      const { configureApiClient, executeVoidApiCallWithOptions } = await getApiHelpersModule();
 
       const mockClient = new MockApiClient();
       configureApiClient(() => mockClient);
@@ -611,7 +616,7 @@ describe("API Call Helpers", () => {
         fail("Expected to throw");
       } catch (e) {
         expect(e).toBeInstanceOf(UmbracoApiError);
-        expect((e as any).problemDetails.detail).toContain("Custom error message:");
+        expect((e as ApiError).problemDetails.detail).toContain("Custom error message:");
       }
     });
 
@@ -700,7 +705,7 @@ describe("API Call Helpers", () => {
       configureApiClient(() => mockClient);
 
       await executeGetApiCall((client: typeof mockClient) =>
-        client.nullResponse() as any
+        client.nullResponse()
       );
 
       expect(consoleWarnings.some(w =>
@@ -717,7 +722,7 @@ describe("API Call Helpers", () => {
       configureApiClient(() => mockClient);
 
       await executeGetApiCall((client: typeof mockClient) =>
-        client.stringResponse() as any
+        client.stringResponse()
       );
 
       expect(consoleWarnings.some(w =>

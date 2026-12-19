@@ -7,14 +7,15 @@ import {
   getUmbracoVersion,
   DEFAULT_VERSION_CHECK_TIMEOUT_MS,
 } from "@umbraco-cms/mcp-server-sdk";
-import type { ToolCollectionExport, ToolDefinition, ToolModeDefinition, ServerConfigForCollections, CollectionConfiguration } from "@umbraco-cms/mcp-server-sdk";
+import type { ToolCollectionExport, ToolModeDefinition, ServerConfigForCollections, CollectionConfiguration } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { SiteConfig } from "../../types/multi-site.js";
 import type { AuthProps, ConsentChoices } from "../../types/auth.js";
 import { getServerOptions, buildConsentToolConfig, type HostedMcpServerOptions } from "../worker-entry.js";
 import { mergeConsentChoices, registerCollectionTools, resolveRequestSite, type SiteResolver } from "../create-server.js";
+import type { TestTool } from "./tool-harness.js";
 
-function createMockTool(name: string, slices: string[] = []): ToolDefinition<any, any> {
+function createMockTool(name: string, slices: string[] = []): TestTool {
   return {
     name,
     description: `Test tool: ${name}`,
@@ -25,7 +26,7 @@ function createMockTool(name: string, slices: string[] = []): ToolDefinition<any
 
 function createMockCollection(
   name: string,
-  tools: ToolDefinition<any, any>[],
+  tools: TestTool[],
   displayName?: string,
   description?: string
 ): ToolCollectionExport {
@@ -1018,7 +1019,7 @@ describe("createPerRequestServer with instructions", () => {
 
 describe("createPerRequestServer — version check", () => {
   const mockFetch = jest.fn<typeof fetch>();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
 
   function jsonResponse(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), {
@@ -1500,7 +1501,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
   };
 
   /** A collection whose `tools` records the options each call received. */
-  function recordingCollection(seen: unknown[], tools: ToolDefinition<any, any>[] = []): ToolCollectionExport {
+  function recordingCollection(seen: unknown[], tools: TestTool[] = []): ToolCollectionExport {
     return {
       metadata: { name: "recorded", displayName: "Recorded", description: "" },
       tools: (_user, options) => {
@@ -1540,7 +1541,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
   let errorSpy: ReturnType<typeof jest.spyOn>;
 
   beforeEach(() => {
-    (globalThis as any).fetch = mockFetch;
+    globalThis.fetch = mockFetch;
     mockFetch.mockReset();
     logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
     errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -1624,7 +1625,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
 
     let release!: () => void;
     let gate: Promise<void> = Promise.resolve();
-    const probe: ToolDefinition<any, any> = {
+    const probe: TestTool = {
       name: "probe",
       description: "probe",
       slices: ["read"],
@@ -1637,7 +1638,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
             { type: "text" as const, text: JSON.stringify({ before, after, extra: getUmbracoVersion(extra) }) },
           ],
         };
-      }) as any,
+      }) as TestTool["handler"],
     };
     const collection = recordingCollection([], [probe]);
 
@@ -1737,7 +1738,7 @@ describe("registerCollectionTools", () => {
   const allowAllConfig: CollectionConfiguration = { ...DEFAULT_COLLECTION_CONFIG };
 
   it("forwards `_meta` declared on a ToolDefinition to registerTool", () => {
-    const fileTool: ToolDefinition<any, any> = {
+    const fileTool: TestTool = {
       ...createMockTool("create-media-from-file", ["create"]),
       _meta: { "openai/fileParams": ["file"] },
     };
@@ -1747,7 +1748,7 @@ describe("registerCollectionTools", () => {
     registerCollectionTools(
       server,
       [createMockCollection("media", [fileTool, plainTool])],
-      {} as any,
+      {},
       allowAllConfig,
     );
 
@@ -1763,7 +1764,7 @@ describe("registerCollectionTools", () => {
   });
 
   it("does not crash when a tool declares an empty `_meta` object", () => {
-    const tool: ToolDefinition<any, any> = {
+    const tool: TestTool = {
       ...createMockTool("with-empty-meta", ["read"]),
       _meta: {},
     };
@@ -1772,7 +1773,7 @@ describe("registerCollectionTools", () => {
     registerCollectionTools(
       server,
       [createMockCollection("misc", [tool])],
-      {} as any,
+      {},
       allowAllConfig,
     );
 
@@ -1785,14 +1786,14 @@ describe("registerCollectionTools", () => {
 
   it("carries the request's telemetry values on the handler's context", async () => {
     const tool = createMockTool("read-thing", ["read"]);
-    const seen: any[] = [];
+    const seen: unknown[] = [];
     tool.handler = (async (_args: unknown, extra: unknown) => {
       seen.push(extra);
       return { content: [{ type: "text" as const, text: "ok" }] };
-    }) as any;
+    }) as TestTool["handler"];
 
     const server = makeMockServer();
-    registerCollectionTools(server, [createMockCollection("misc", [tool])], {} as any, allowAllConfig, {
+    registerCollectionTools(server, [createMockCollection("misc", [tool])], {}, allowAllConfig, {
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
@@ -1801,11 +1802,11 @@ describe("registerCollectionTools", () => {
     const [, , registered] = (server.registerTool as jest.Mock).mock.calls[0] as [
       string,
       unknown,
-      (...args: any[]) => Promise<unknown>,
+      (...args: unknown[]) => Promise<unknown>,
     ];
     await registered({}, { sessionId: "sess-a" });
 
-    expect(seen[0][TELEMETRY_CONTEXT_KEY]).toEqual({
+    expect((seen[0] as Record<PropertyKey, unknown>)[TELEMETRY_CONTEXT_KEY]).toEqual({
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
@@ -1816,7 +1817,7 @@ describe("registerCollectionTools", () => {
     const tool = createMockTool("read-thing", ["read"]);
 
     const server = makeMockServer();
-    registerCollectionTools(server, [createMockCollection("misc", [tool])], {} as any, allowAllConfig);
+    registerCollectionTools(server, [createMockCollection("misc", [tool])], {}, allowAllConfig);
 
     const [, , registered] = (server.registerTool as jest.Mock).mock.calls[0] as [
       string,
@@ -1832,34 +1833,34 @@ describe("registerCollectionTools", () => {
     // same tool definition through its own `registerCollectionTools` pass. The
     // two calls are then interleaved and resolved out of order; each must still
     // see only its own request's values.
-    const seen: Array<{ session: unknown; carried: any }> = [];
+    const seen: Array<{ session: unknown; carried: unknown }> = [];
     const gate: Array<() => void> = [];
     const sharedTool = createMockTool("read-thing", ["read"]);
-    sharedTool.handler = (async (_args: unknown, extra: any) => {
+    sharedTool.handler = (async (_args: unknown, extra?: Record<PropertyKey, unknown>) => {
       seen.push({ session: extra?.sessionId, carried: extra?.[TELEMETRY_CONTEXT_KEY] });
       await new Promise<void>((resolve) => gate.push(resolve));
       return { content: [{ type: "text" as const, text: "ok" }] };
-    }) as any;
+    }) as TestTool["handler"];
     const collections = [createMockCollection("misc", [sharedTool])];
 
     const serverA = makeMockServer();
-    registerCollectionTools(serverA, collections, {} as any, allowAllConfig, {
+    registerCollectionTools(serverA, collections, {}, allowAllConfig, {
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
     });
     const serverB = makeMockServer();
-    registerCollectionTools(serverB, collections, {} as any, allowAllConfig, {
+    registerCollectionTools(serverB, collections, {}, allowAllConfig, {
       tenant: "hash-b",
       region: "uksouth01",
       loginSession: "login-b",
     });
 
     const handlerA = (serverA.registerTool as jest.Mock).mock.calls[0][2] as (
-      ...args: any[]
+      ...args: unknown[]
     ) => Promise<unknown>;
     const handlerB = (serverB.registerTool as jest.Mock).mock.calls[0][2] as (
-      ...args: any[]
+      ...args: unknown[]
     ) => Promise<unknown>;
 
     const inFlightA = handlerA({}, { sessionId: "sess-a" });

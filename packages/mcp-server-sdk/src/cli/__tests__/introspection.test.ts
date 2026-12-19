@@ -1,12 +1,19 @@
 import { describe, it, expect } from "@jest/globals";
 import { z } from "zod";
 import * as zm from "zod/mini";
-import type { ToolDefinition } from "../../types/tool-definition.js";
+import type { AnyToolDefinition } from "../../types/tool-definition.js";
 import type { ToolCollectionExport } from "../../types/tool-collection.js";
 import { toolToJsonSchema } from "../introspection.js";
 import { generateContextFile } from "../context-generator.js";
 
-function makeTool(inputSchema?: Record<string, z.ZodType>): ToolDefinition<any, any> {
+/** The parts of a generated JSON Schema these tests inspect. */
+interface JsonSchema {
+  $schema?: string;
+  properties: Record<string, { type?: unknown; anyOf?: unknown[] }>;
+  required?: string[];
+}
+
+function makeTool(inputSchema?: AnyToolDefinition["inputSchema"]): AnyToolDefinition {
   return {
     name: "test-tool",
     description: "A test tool",
@@ -14,7 +21,7 @@ function makeTool(inputSchema?: Record<string, z.ZodType>): ToolDefinition<any, 
     annotations: { readOnlyHint: true },
     inputSchema,
     handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-  } as ToolDefinition<any, any>;
+  } as AnyToolDefinition;
 }
 
 const shape = {
@@ -26,11 +33,11 @@ const shape = {
 };
 
 describe("toolToJsonSchema", () => {
-  const schema = toolToJsonSchema(makeTool(shape)) as any;
+  const schema = toolToJsonSchema(makeTool(shape)) as unknown as JsonSchema;
 
   it("emits $schema and never type unknown", () => {
     expect(schema.$schema).toContain("json-schema.org");
-    for (const prop of Object.values(schema.properties) as any[]) {
+    for (const prop of Object.values(schema.properties)) {
       expect(prop.type).not.toBe("unknown");
     }
   });
@@ -44,8 +51,14 @@ describe("toolToJsonSchema", () => {
     expect(schema.required).not.toContain("limit");
   });
 
-  it("represents nullable as anyOf with a null branch", () => {
-    expect(schema.properties.parent.anyOf).toContainEqual({ type: "null" });
+  it("represents nullable with a null type", () => {
+    // Zod emits `type: [T, "null"]` for a bare nullable primitive and an
+    // `anyOf` with a null branch otherwise (e.g. when described); accept both.
+    const parent = schema.properties.parent;
+    const allowsNull =
+      (Array.isArray(parent.type) && parent.type.includes("null")) ||
+      (Array.isArray(parent.anyOf) && parent.anyOf.some((b) => (b as { type?: unknown }).type === "null"));
+    expect(allowsNull).toBe(true);
   });
 
   it("maps records to objects", () => {
@@ -57,13 +70,13 @@ describe("toolToJsonSchema", () => {
   });
 
   it("accepts a ZodObject inputSchema without throwing", () => {
-    const objSchema = toolToJsonSchema(makeTool(z.object({ id: z.guid() }) as any)) as any;
+    const objSchema = toolToJsonSchema(makeTool(z.object({ id: z.guid() }))) as unknown as JsonSchema;
     expect(objSchema.properties.id).toMatchObject({ type: "string", format: "uuid" });
     expect(objSchema.required).toEqual(["id"]);
   });
 
   it("accepts a zod/mini object inputSchema as a schema, not a raw shape", () => {
-    const miniSchema = toolToJsonSchema(makeTool(zm.object({ id: zm.string() }) as any)) as any;
+    const miniSchema = toolToJsonSchema(makeTool(zm.object({ id: zm.string() }))) as unknown as JsonSchema;
     expect(Object.keys(miniSchema.properties)).toEqual(["id"]);
     expect(miniSchema.properties.id).toMatchObject({ type: "string" });
   });
@@ -106,7 +119,9 @@ describe("generateContextFile parameter types", () => {
     const out = generateContextFile([
       collectionOf({
         root: Node,
-        both: z.intersection(z.object({ a: z.string() }), z.object({ b: z.string() })),
+        // Zod merges an intersection of two plain objects into one object, so
+        // intersect with a record to keep the `allOf` this test needs.
+        both: z.intersection(z.object({ a: z.string() }), z.record(z.string(), z.string())),
         kind: z.literal("folder"),
       }),
     ]);

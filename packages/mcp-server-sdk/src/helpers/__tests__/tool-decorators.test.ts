@@ -10,6 +10,8 @@
 import { describe, it, expect, jest } from "@jest/globals";
 import { z } from "zod";
 import { withStandardDecorators, withPreExecutionCheck, withErrorHandling } from "../tool-decorators.js";
+import type { ToolCallbackFn } from "../tool-call-params.js";
+import { callTool, callToolWithoutInput, firstText, handlerArgs, testTool } from "./tool-harness.js";
 
 describe("withPreExecutionCheck", () => {
   it("forwards a schema-less tool's single-argument call as a single argument", async () => {
@@ -17,11 +19,11 @@ describe("withPreExecutionCheck", () => {
     // argument. Hard-destructuring `(args, context)` used to forward that as
     // `originalHandler(extra, undefined)`, dropping the real `context`.
     const handler = jest.fn().mockReturnValue({ content: [] });
-    const tool = { name: "t", description: "", handler, slices: [] } as any;
+    const tool = testTool({ handler });
 
     const wrapped = withPreExecutionCheck(tool);
     const extra = { sessionId: "sess-1" };
-    await (wrapped.handler as (...args: any[]) => any)(extra);
+    await callToolWithoutInput(wrapped, extra);
 
     expect(handler).toHaveBeenCalledTimes(1);
     expect(handler.mock.calls[0]).toEqual([extra]);
@@ -30,14 +32,11 @@ describe("withPreExecutionCheck", () => {
 
 describe("withStandardDecorators", () => {
   it("preserves `_meta` declared on the tool definition", () => {
-    const tool = {
-      name: "t",
-      description: "",
+    const tool = testTool({
       inputSchema: { name: z.string() },
       handler: jest.fn().mockReturnValue({ content: [] }),
-      slices: [],
       _meta: { "openai/fileParams": ["file"] },
-    } as any;
+    });
 
     const decorated = withStandardDecorators(tool);
     expect(decorated._meta).toEqual({ "openai/fileParams": ["file"] });
@@ -51,9 +50,8 @@ describe("withStandardDecorators", () => {
       mime_type: z.string().optional(),
       file_name: z.string().optional(),
     });
-    const tool = {
+    const tool = testTool({
       name: "create-media-from-file",
-      description: "",
       inputSchema: {
         file: fileObjectSchema,
         name: z.string(),
@@ -63,7 +61,7 @@ describe("withStandardDecorators", () => {
       handler,
       slices: ["create"],
       _meta: { "openai/fileParams": ["file"] },
-    } as any;
+    });
 
     const decorated = withStandardDecorators(tool);
 
@@ -73,17 +71,14 @@ describe("withStandardDecorators", () => {
       mime_type: "image/png",
       file_name: "photo.png",
     };
-    await decorated.handler(
-      {
-        file: fileObject,
-        name: "photo",
-        mediaTypeName: "Image",
-      } as any,
-      {} as any,
-    );
+    await callTool(decorated, {
+      file: fileObject,
+      name: "photo",
+      mediaTypeName: "Image",
+    });
 
     expect(handler).toHaveBeenCalledTimes(1);
-    const received = (handler.mock.calls[0] as any[])[0] as { file: typeof fileObject };
+    const received = handlerArgs<{ file: typeof fileObject }>(handler);
     expect(received.file).toBe(fileObject);
     expect(received.file).toEqual(fileObject);
   });
@@ -113,15 +108,14 @@ describe("withStandardDecorators", () => {
       },
     });
 
-    const tool = {
+    const tool = testTool({
       name: "get-server-info",
-      description: "",
       handler: async () => ({ content: [{ type: "text", text: "ok" }] }),
-    } as any;
+    });
 
     const decorated = withStandardDecorators(tool);
     // Applied the same way a host applies it at registration time.
-    const registered = telemetry.withRequestTelemetryContext(decorated.handler as any, {
+    const registered = telemetry.withRequestTelemetryContext(decorated.handler as ToolCallbackFn, {
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
@@ -129,7 +123,7 @@ describe("withStandardDecorators", () => {
 
     // Exactly how the MCP SDK calls a tool that declares no inputSchema:
     // one argument, the request-handler `extra`.
-    await (registered as any)({ sessionId: "sess-1" });
+    await registered({ sessionId: "sess-1" });
 
     expect(spans).toHaveLength(1);
     expect(spans[0].attributes["mcp.session.id"]).toBe("sess-1");
@@ -144,15 +138,13 @@ describe("withErrorHandling with a status-less error body", () => {
     const { withErrorHandling } = await import("../tool-decorators.js");
     const { UmbracoApiError, toProblemDetails } = await import("../api-call-helpers.js");
 
-    const tool = {
-      name: "t",
-      description: "",
+    const tool = testTool({
       handler: async () => {
         throw new UmbracoApiError(toProblemDetails({ status: 404, statusText, data: {} }));
       },
-    } as any;
+    });
 
-    const result = await (withErrorHandling(tool).handler as (...args: any[]) => any)({}, {});
+    const result = await callTool(withErrorHandling(tool));
 
     expect(result.isError).toBe(true);
     const text = JSON.stringify(result.content);
@@ -170,14 +162,13 @@ describe("withErrorHandling stderr logging", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     if (optIn) process.env.UMBRACO_MCP_LOG_ERROR_BODIES = "true";
     try {
-      const tool = {
+      const tool = testTool({
         name: "create-member",
-        description: "",
         handler: async () => {
           throw new UmbracoApiError({ status: 400, title: "Invalid", detail: secret });
         },
-      } as any;
-      const result: any = await (withErrorHandling(tool).handler as (...args: any[]) => any)({}, {});
+      });
+      const result = await callTool(withErrorHandling(tool));
       return { logged: JSON.stringify(spy.mock.calls), result };
     } finally {
       delete process.env.UMBRACO_MCP_LOG_ERROR_BODIES;
@@ -204,18 +195,16 @@ describe("withErrorHandling with an unanswered confirmation", () => {
     const { withErrorHandling } = await import("../tool-decorators.js");
     const { ConfirmationTimeoutError } = await import("../elicitation.js");
 
-    const tool = {
-      name: "t",
-      description: "",
+    const tool = testTool({
       handler: async () => {
         throw new ConfirmationTimeoutError();
       },
-    } as any;
+    });
 
-    const result = await (withErrorHandling(tool).handler as (...args: any[]) => any)({}, {});
+    const result = await callTool(withErrorHandling(tool));
 
     expect(result.isError).toBe(true);
-    const problem = JSON.parse(result.content[0].text);
+    const problem = JSON.parse(firstText(result));
     expect(problem.status).toBe(408);
     expect(problem.detail).toBe(
       "No response to the confirmation prompt, so nothing was changed. Ask the user and call the tool again to retry.",
@@ -225,7 +214,7 @@ describe("withErrorHandling with an unanswered confirmation", () => {
 
 describe("withErrorHandling schema conversion check (#417)", () => {
   const make = (extra: Record<string, unknown>) =>
-    ({ name: "bad-tool", description: "", handler: jest.fn(), slices: [], ...extra }) as any;
+    testTool({ name: "bad-tool", handler: jest.fn(), ...extra });
 
   it("throws naming the tool and field when an input field is z.date()", () => {
     const tool = make({ inputSchema: { name: z.string(), when: z.date() } });

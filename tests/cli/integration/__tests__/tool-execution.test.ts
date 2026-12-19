@@ -46,7 +46,7 @@ describe("Tool Execution (CLI)", () => {
   it("should return error for invalid input", async () => {
     const { tools } = await client.listTools();
     const toolWithParams = tools.find(
-      (t) => t.inputSchema && Object.keys(t.inputSchema as any).length > 0
+      (t) => t.inputSchema && Object.keys(t.inputSchema).length > 0
     );
 
     if (!toolWithParams) {

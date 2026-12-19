@@ -247,6 +247,8 @@ async function defaultValidateProject(
     response.body?.cancel();
     status = response.status;
   } catch (err) {
+    // Deliberately reports only the error name, so the raw cause is not attached.
+    // eslint-disable-next-line preserve-caught-error
     throw new Error(
       `site probe failed: ${err instanceof Error ? err.name : "UnknownError"}`
     );

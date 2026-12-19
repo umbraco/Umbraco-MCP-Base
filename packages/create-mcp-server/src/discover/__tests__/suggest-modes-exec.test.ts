@@ -17,7 +17,7 @@ const { suggestModesWithLlm } = await import("../suggest-modes.js");
 
 const groups = [
   { tag: "Product", operations: [{}, {}], sliceCounts: { read: 2 } },
-] as any;
+] as unknown as Parameters<typeof suggestModesWithLlm>[0];
 
 describe("suggestModesWithLlm", () => {
   beforeEach(() => {

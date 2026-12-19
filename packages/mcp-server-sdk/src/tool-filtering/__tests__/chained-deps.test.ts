@@ -18,7 +18,7 @@ function tool(name: string, chainedDeps?: readonly string[]): ToolDefinition {
     name,
     description: name,
     slices: [],
-    handler: (async () => ({ content: [] })) as any,
+    handler: async () => ({ content: [] }),
     ...(chainedDeps ? { chainedDeps } : {}),
   };
 }

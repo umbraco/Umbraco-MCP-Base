@@ -31,12 +31,12 @@ const loggedText = () => JSON.stringify(errorSpy.mock.calls);
 
 beforeEach(() => {
   mockFetch.mockReset();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
   errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
   errorSpy.mockRestore();
   delete process.env.UMBRACO_MCP_LOG_ERROR_BODIES;
 });
