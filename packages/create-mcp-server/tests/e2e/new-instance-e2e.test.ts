@@ -313,13 +313,9 @@ describeOrSkip("new-instance E2E", () => {
 
   // Ready = runtime level "Run" AND the API docs UI is served. The docs UI
   // alone is not enough: it answers while package migrations (Forms, starter
-  // kit) are still running; hitting the instance then gets 503s and can
-  // deadlock the migration (seen as "Unattended upgrade failed").
-  //
-  // There used to be a kill-and-restart after this for Umbraco-CMS#22356
-  // (OAuth clients not registered after unattended install, 17.3). That was
-  // fixed upstream (closed 09-04-2026), so the restart is gone; if it ever
-  // regresses, Step 4's API-user login fails.
+  // kit) are still running; hitting the instance then gets 503s, and killing
+  // it mid-migration for the restart below can leave the DB half migrated
+  // (seen as a SQL deadlock + "Unattended upgrade failed").
   async function isUmbracoReady(url: string): Promise<boolean> {
     try {
       const status = await fetch(`${url}/umbraco/management/api/v1/server/status`, {
@@ -414,6 +410,63 @@ describeOrSkip("new-instance E2E", () => {
     expect(healthy).toBe(true);
     console.log(
       `[new-instance-e2e] Step 3 passed: Umbraco healthy at ${baseUrl} (${Math.round((Date.now() - start) / 1000)}s)`,
+    );
+
+    // WORKAROUND: OAuth clients are not reliably registered after the
+    // unattended install's first boot (Umbraco-CMS#22356, first seen on
+    // 17.3). The upstream issue is closed, but removing this restart in #562
+    // made Step 4 fail intermittently on Umbraco 19 with "invalid_client"
+    // (dev run 50686351551) — so it stays until that's shown to be fixed
+    // across many runs, not one green PR.
+    console.log("[new-instance-e2e] Restarting Umbraco for OAuth client registration...");
+    umbracoProcess.kill();
+    await new Promise((r) => setTimeout(r, 2000));
+
+    detectedUrl = undefined;
+    umbracoProcess = spawn(
+      "dotnet",
+      ["run", "--no-build"],
+      {
+        cwd: instanceDir,
+        env: {
+          ...process.env,
+          ASPNETCORE_ENVIRONMENT: "Development",
+          ...(process.env.CI ? { ASPNETCORE_URLS: "http://localhost:0;https://localhost:0" } : {}),
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+
+    umbracoProcess.stdout?.on("data", (chunk: Buffer) => {
+      const line = chunk.toString().trim();
+      const urlMatch = line.match(/Now listening on: (http:\/\/localhost:\d+)/);
+      if (urlMatch && !detectedUrl) {
+        detectedUrl = urlMatch[1];
+        console.log(`[new-instance-e2e] Restarted on: ${detectedUrl}`);
+      }
+    });
+    umbracoProcess.stderr?.on("data", () => {});
+
+    // Wait for restart with the same readiness check as above. (This used to
+    // poll a hardcoded /umbraco/swagger/, which never answers on 18+, so it
+    // silently burned its full 120s timeout on every run.)
+    const restartStart = Date.now();
+    let restarted = false;
+    while (!restarted && Date.now() - restartStart < 120_000) {
+      if (umbracoProcess.exitCode !== null) {
+        console.log(`[new-instance-e2e] Restarted Umbraco died with code ${umbracoProcess.exitCode}`);
+        break;
+      }
+      if (detectedUrl && (await isUmbracoReady(detectedUrl))) {
+        restarted = true;
+        baseUrl = detectedUrl;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    expect(restarted).toBe(true);
+    console.log(
+      `[new-instance-e2e] Umbraco restarted at ${baseUrl} (${Math.round((Date.now() - restartStart) / 1000)}s)`,
     );
   }, 300_000);
 
