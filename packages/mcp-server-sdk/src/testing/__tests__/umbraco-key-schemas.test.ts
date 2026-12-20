@@ -11,7 +11,7 @@ function collectionOf(tool: Record<string, any>): ToolCollectionExport {
   return {
     metadata: { name: "col", displayName: "Col", description: "d" },
     tools: () => [{ name: "tool", description: "d", handler: async () => ({ content: [] }), ...tool }],
-  } as ToolCollectionExport;
+  } as unknown as ToolCollectionExport;
 }
 
 describe("umbraco key schema guard", () => {
