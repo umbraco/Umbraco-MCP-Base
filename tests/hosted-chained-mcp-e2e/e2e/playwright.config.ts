@@ -6,6 +6,10 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   use: {
+    // CI sets PW_CHANNEL=chrome to use the runner image's Google Chrome
+    // instead of downloading Playwright's pinned build (whose --with-deps apt
+    // install was slow and flaky). Unset locally → Playwright's own Chromium.
+    channel: process.env.PW_CHANNEL || undefined,
     ignoreHTTPSErrors: true,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
