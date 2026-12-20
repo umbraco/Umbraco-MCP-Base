@@ -123,8 +123,9 @@ parent/target IDs, `ids` arrays — uses `z.guid()`, in input **and** output sch
 
 Umbraco keys are GUID-shaped (`8-4-4-4-12` hex) but not always RFC 4122 UUIDs. Sequential IDs
 like `000005e3-0000-0000-0000-000000000000` and hash-derived keys from `string.ToGuid()` /
-`int.ToGuid()` have version/variant nibbles that `z.uuid()` rejects, so the call fails with
-`-32602` before it reaches Umbraco.
+`int.ToGuid()` typically have version/variant nibbles that `z.uuid()` rejects. In an input
+schema the call fails with `-32602` before it reaches Umbraco; in an output schema it fails
+*after* Umbraco has processed the request, so a successful create/update is reported as an error.
 
 ```typescript
 parentId: z.guid().optional().describe("ID of the parent folder. Omit for the root."),

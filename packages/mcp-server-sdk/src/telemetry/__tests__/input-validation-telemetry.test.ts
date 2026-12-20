@@ -81,7 +81,7 @@ async function connect(options: {
   server.registerTool(
     TOOL_NAME,
     { description: tool.description, inputSchema, annotations: tool.annotations },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     tool.handler as any,
   );
   useDraft202012ToolSchemas(server);
