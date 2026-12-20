@@ -75,12 +75,12 @@ async function connect(options: {
     slices: ["create"],
     annotations: { destructiveHint: true },
     handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-  } as any);
+  });
   registerToolCollection(TOOL_NAME, "blocks");
   server.registerTool(
     TOOL_NAME,
     { description: tool.description, inputSchema, annotations: tool.annotations },
-    tool.handler as any,
+    tool.handler,
   );
   useDraft202012ToolSchemas(server);
   for (let i = 0; i < (options.instrument ?? 1); i++) {
