@@ -161,6 +161,7 @@ function logConfigField(
   if (value === undefined) return;
 
   const displayValue = formatValueForLog(value, field);
+  // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
   console.log(`- ${field.envVar}: ${displayValue} (source: ${source})`);
 }
 
@@ -479,7 +480,9 @@ export async function getServerConfig(
 
   // Log configuration sources
   if (!bootstrapped && !isStdioMode) {
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log("\nUmbraco MCP Configuration:");
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log(`- ENV_FILE: ${envFilePath} (source: ${configSources.envFile})`);
 
     for (const field of allFields) {
@@ -487,6 +490,7 @@ export async function getServerConfig(
       logConfigField(result.value, result.source, field);
     }
 
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log(); // Empty line for better readability
   }
 
