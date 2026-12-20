@@ -20,6 +20,7 @@ The model should only provide the minimum, most natural information to invoke th
 - [ ] Input schema has ~3-5 fields maximum
 - [ ] No deeply nested objects required from the LLM
 - [ ] No UUID or complex ID generation required from the LLM (handle server-side)
+- [ ] Fields holding Umbraco keys (entity/type keys, `contentKey`/`areaKey`, parent/target IDs, `ids` arrays) use `z.guid()`, not `z.uuid()` / `z.string().uuid()` — in input and output schemas
 - [ ] Rarely-used parameters removed or given sensible defaults
 - [ ] Logically related fields combined where appropriate
 - [ ] Schema is NOT a one-to-one copy of the raw API spec
@@ -27,6 +28,7 @@ The model should only provide the minimum, most natural information to invoke th
 **Anti-patterns:**
 - Exposing raw API request body schema directly
 - Required UUID fields the LLM must construct
+- `uuid()` on an Umbraco key field (rejects non-RFC 4122 keys like `000005e3-0000-0000-0000-000000000000` with `-32602`; use `guid()`)
 - Deeply nested JSON structures as input
 - Every optional parameter included
 
