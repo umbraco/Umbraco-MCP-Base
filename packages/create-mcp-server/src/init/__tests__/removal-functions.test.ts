@@ -186,6 +186,16 @@ describe("removeChaining", () => {
     expect(indexTs).not.toContain("discoverProxiedTools");
   });
 
+  it("should keep the post-registration server hooks", () => {
+    removeChaining(PROJECT_DIR);
+
+    const indexTs = mockFs.files.get(
+      path.resolve(PROJECT_DIR, "src/index.ts")
+    )!;
+    expect(indexTs).toContain("useDraft202012ToolSchemas(server);");
+    expect(indexTs).toContain("useInputValidationTelemetry(server);");
+  });
+
   it("should simplify process shutdown handlers", () => {
     removeChaining(PROJECT_DIR);
 
