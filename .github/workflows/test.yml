@@ -171,8 +171,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
+          # Only tests/umbraco-instance (Umbraco 17) is built here, so key on
+          # just its project files — not the shared 'latest Umbraco' cache.
+          key: nuget-instance-${{ hashFiles('tests/umbraco-instance/**/*.csproj') }}
+          restore-keys: nuget-instance-
 
       - name: Setup .NET dev certs
         run: dotnet dev-certs https
@@ -289,13 +291,18 @@ jobs:
   cli-e2e:
     name: New-instance & Existing-instance E2E
     runs-on: ubuntu-latest
-    # PR-only: this job spins up a SQL Server service and runs the full
-    # scaffold → init → compile → test E2E flow, the most expensive part of
-    # the suite. Every merge to dev/main already passed it on the PR that
-    # merged, so re-running on push would double this cost per merge for no
-    # new signal. See CLAUDE.md's release process for why chore/merge-main-to-dev
-    # is exempt on the pull_request path too (see note on the `test` job).
-    if: ${{ github.event_name == 'pull_request' && github.head_ref != 'chore/merge-main-to-dev' }}
+    # On PRs: always runs (except the main→dev release-sync PR, see the note
+    # on the `test` job).
+    #
+    # On push to dev: this is the cache warmer, not a re-test. Every merge
+    # already passed this suite on its PR, so a push only runs it when one of
+    # the two caches below has no entry for the current key — i.e. the first
+    # dev push of a new ISO week, or after the lockfile, template/package.json
+    # or the latest stable Umbraco changes. Otherwise every step after the
+    # cache probe is skipped. Caches saved from dev are readable by every PR
+    # into dev; caches saved from a PR are not (GitHub scopes them to the PR),
+    # which is why PRs only ever restore and the push run is the sole writer.
+    if: ${{ github.event_name == 'push' || github.head_ref != 'chore/merge-main-to-dev' }}
 
     services:
       sqlserver:
@@ -315,8 +322,8 @@ jobs:
       NODE_TLS_REJECT_UNAUTHORIZED: '0'
       TEST_SQL_CONNECTION_STRING: "Server=localhost,1433;User Id=sa;Password=Moloko99;TrustServerCertificate=True"
       # Inherited by the `npm install`s the E2E runs inside scaffolded
-      # projects (~58s per run): serve from the npm cache below when possible
-      # and skip the audit/funding round-trips.
+      # projects: serve from the npm cache below when possible and skip the
+      # audit/funding round-trips.
       npm_config_prefer_offline: 'true'
       npm_config_audit: 'false'
       npm_config_fund: 'false'
@@ -330,54 +337,94 @@ jobs:
         with:
           node-version: '^22.23.4'
 
-      # Own npm cache instead of setup-node's: setup-node keys on the root
-      # lockfile only and never re-saves on a hit, so packages fetched for the
-      # scaffolded projects were downloaded fresh every run. Keying on the
-      # ISO week as well refreshes cached package metadata weekly, so
-      # prefer-offline can't pin scaffolds to stale versions for long (the
-      # daily scheduled scaffold check covers latest-from-npm in between).
-      - name: Compute npm cache week
-        id: npm-week
+      # Both caches are keyed on the ISO week so they are rebuilt weekly:
+      # cached npm metadata can't pin scaffolds to stale versions for long
+      # (prefer-offline), and NuGet doesn't accumulate old Umbraco versions.
+      - name: Compute cache week
+        id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache npm (incl. scaffolded-project deps)
-        uses: actions/cache@v6
+      # Own npm cache instead of setup-node's: setup-node keys on the root
+      # lockfile only, so packages fetched for the scaffolded projects were
+      # downloaded fresh every run.
+      - name: Restore npm cache (incl. scaffolded-project deps)
+        id: npm-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
-          key: npm-e2e-${{ runner.os }}-${{ steps.npm-week.outputs.week }}-${{ hashFiles('package-lock.json', 'template/package.json') }}
+          key: npm-e2e-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('package-lock.json', 'template/package.json') }}
           restore-keys: npm-e2e-${{ runner.os }}-
 
+      - name: Install npm dependencies
+        run: npm ci
+
+      # Resolve the latest stable Umbraco here (same NuGet query the E2E
+      # uses) and pass it to the test, so the NuGet cache key and the
+      # version PSW installs can't disagree if a release lands mid-run.
+      - name: Resolve latest stable Umbraco
+        id: umbraco
+        run: |
+          VER=$(npx tsx packages/create-mcp-server/scripts/resolve-umbraco-version.ts latest)
+          echo "Latest stable Umbraco → $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      # Holds that Umbraco's packages (CMS, Forms, starter kit, HostedAuth…)
+      # for the new-instance site, plus tests/umbraco-instance's for the
+      # existing-instance suite. A new Umbraco release changes the key; the
+      # restore-keys fall back to the previous one, which still has most of
+      # the shared dependencies.
+      - name: Restore NuGet cache
+        id: nuget-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-umbraco-${{ steps.umbraco.outputs.version }}-${{ steps.week.outputs.week }}-${{ hashFiles('tests/umbraco-instance/**/*.csproj') }}
+          restore-keys: |
+            nuget-umbraco-${{ steps.umbraco.outputs.version }}-
+            nuget-umbraco-
+
+      - name: Decide whether to run
+        id: plan
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            RUN=true
+          elif [ "${{ steps.npm-cache.outputs.cache-hit }}" = "true" ] && [ "${{ steps.nuget-cache.outputs.cache-hit }}" = "true" ]; then
+            RUN=false
+            echo "Caches are warm for this week/version — nothing to do on push."
+          else
+            RUN=true
+            echo "Cache miss (npm=${{ steps.npm-cache.outputs.cache-hit }}, nuget=${{ steps.nuget-cache.outputs.cache-hit }}) — running to warm caches."
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
       - name: Setup .NET
+        if: steps.plan.outputs.run == 'true'
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Setup .NET dev certs
+        if: steps.plan.outputs.run == 'true'
         run: dotnet dev-certs https
 
       - name: Install PSW CLI
+        if: steps.plan.outputs.run == 'true'
         run: dotnet tool install -g PackageScriptWriter.Cli --prerelease
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
-
-      - name: Install npm dependencies
-        run: npm ci
-
       - name: Build
+        if: steps.plan.outputs.run == 'true'
         run: npm run build && npm run build -w packages/hosted-mcp && npm run build -w packages/create-mcp-server
 
       - name: Run new-instance E2E tests
+        if: steps.plan.outputs.run == 'true'
         run: npm run test:e2e -w packages/create-mcp-server
         timeout-minutes: 15
         env:
           KEEP_E2E_ASSETS: 'true'
+          TEST_UMBRACO_VERSION: ${{ steps.umbraco.outputs.version }}
 
       - name: Run existing-instance E2E tests
+        if: steps.plan.outputs.run == 'true'
         run: npm run test:e2e:existing -w packages/create-mcp-server
         timeout-minutes: 10
 
@@ -392,8 +439,23 @@ jobs:
           CLAUDECODE: ''
 
       - name: Clean up E2E assets
-        if: always()
+        if: always() && steps.plan.outputs.run == 'true'
         run: npm run test:e2e:cleanup -w packages/create-mcp-server || true
+
+      # Only the push (dev) run saves, and only on an exact-key miss.
+      - name: Save npm cache
+        if: success() && github.event_name == 'push' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+
+      - name: Save NuGet cache
+        if: success() && github.event_name == 'push' && steps.nuget-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
 
   evals:
     name: LLM Eval Tests

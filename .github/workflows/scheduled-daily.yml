@@ -158,13 +158,6 @@ jobs:
       - name: Install PSW CLI
         run: dotnet tool install -g PackageScriptWriter.Cli --prerelease
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
-
       - name: Install npm dependencies
         run: npm ci
 
@@ -177,6 +170,19 @@ jobs:
           VER=$(npx tsx packages/create-mcp-server/scripts/resolve-umbraco-version.ts ${{ matrix.major }} ${{ matrix.prerelease_flag }})
           echo "Resolved Umbraco ${{ matrix.major }}.x → $VER"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # Same version + ISO-week keying as test.yml's cli-e2e, so this cache
+      # refreshes weekly and on each Umbraco release instead of living for
+      # months under a key that only changes when a checked-in .csproj does.
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-umbraco-${{ steps.umbraco_version.outputs.version }}-${{ steps.umbraco_version.outputs.week }}-${{ hashFiles('tests/umbraco-instance/**/*.csproj') }}
+          restore-keys: |
+            nuget-umbraco-${{ steps.umbraco_version.outputs.version }}-
+            nuget-umbraco-
 
       - name: Run new-instance E2E tests (Umbraco ${{ matrix.umbraco_name }})
         env:
