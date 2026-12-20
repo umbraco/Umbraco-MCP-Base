@@ -175,10 +175,6 @@ jobs:
       UMBRACO_CLIENT_SECRET: '1234567890'
       UMBRACO_BASE_URL: https://localhost:5201
       NODE_TLS_REJECT_UNAUTHORIZED: '0'
-      # Run Playwright on the runner image's Google Chrome (see the configs'
-      # `channel`). Delete this line to go back to Playwright's pinned
-      # Chromium; the install step below then runs again automatically.
-      PW_CHANNEL: chrome
 
     steps:
       - name: Checkout
@@ -238,17 +234,9 @@ jobs:
       - name: Build hosted MCP
         run: npm run build -w packages/hosted-mcp
 
-      # With PW_CHANNEL=chrome the runner's Chrome is used and nothing is
-      # installed. Its version follows GitHub's image updates, not our
-      # Playwright version — logged here so a browser change is easy to spot.
-      - name: Browser version
-        if: env.PW_CHANNEL == 'chrome'
-        run: google-chrome --version
-
-      # Fallback when PW_CHANNEL is unset. --with-deps apt-installs system
-      # libs; the runner's apt mirrors intermittently 403, so retry once.
+      # --with-deps apt-installs system libs; the runner's apt mirrors
+      # (e.g. packages.microsoft.com) intermittently 403. Retry once.
       - name: Install Playwright browsers
-        if: env.PW_CHANNEL != 'chrome'
         run: npx playwright install --with-deps chromium || { sleep 15; npx playwright install --with-deps chromium; }
 
       # ── Tests requiring Umbraco ──
