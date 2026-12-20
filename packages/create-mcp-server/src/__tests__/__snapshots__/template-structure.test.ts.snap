@@ -185,7 +185,8 @@ import {
 } from "@umbraco-cms/mcp-server-sdk";
 
 const inputSchema = {
-  id: z.string().uuid(),
+  // Umbraco keys are not always RFC 4122, so use guid() rather than uuid()
+  id: z.guid(),
 };
 
 const myTool: ToolDefinition<typeof inputSchema> = {
@@ -377,7 +378,9 @@ exports[`template structure should produce expected package.json for sample proj
   "overrides": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@hono/node-server": "^2.1.3",
-    "js-yaml@^4": "^4.3.3"
+    "js-yaml@^4": "^4.3.3",
+    "glob": "^15.0.5",
+    "minimatch": "^11.0.13"
   }
 }"
 `;

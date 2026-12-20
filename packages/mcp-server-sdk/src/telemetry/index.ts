@@ -25,6 +25,8 @@ export {
 
 export { withTelemetry } from "./with-telemetry.js";
 
+export { useInputValidationTelemetry } from "./input-validation-telemetry.js";
+
 export {
   TELEMETRY_CONTEXT_KEY,
   getRequestTelemetryContext,
