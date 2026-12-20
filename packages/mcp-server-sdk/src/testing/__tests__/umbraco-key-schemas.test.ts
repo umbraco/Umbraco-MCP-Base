@@ -140,6 +140,22 @@ describe("umbraco key schema guard", () => {
       expect(guidFieldCount).toBe(0);
     });
 
+    it("does not treat permissive string patterns as GUID fields", () => {
+      const { guidFieldCount, offenders } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({
+          inputSchema: {
+            lower: z.string().lowercase(),
+            b64: z.base64url(),
+            slug: z.string().regex(/^[a-z0-9-]+$/),
+            hex: z.hex(),
+            nonSpace: z.string().regex(/^[^\s]+$/),
+          },
+        }),
+      ]);
+      expect(guidFieldCount).toBe(0);
+      expect(offenders).toHaveLength(0);
+    });
+
     it("accepts a full Zod Mini object schema", () => {
       const { offenders } = findUuidFieldsRejectingUmbracoKeys([
         collectionOf({ inputSchema: zm.object({ id: zm.uuid() }) }),

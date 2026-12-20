@@ -47,9 +47,22 @@ function patternOf(node: Record<string, unknown>): RegExp | undefined {
   }
 }
 
+/**
+ * Strings a GUID-shaped pattern must reject: right shape but not hex, one
+ * character short, and no hyphens. Stops permissive string patterns
+ * (`.lowercase()`, `z.base64url()`, slug regexes) counting as GUID fields.
+ */
+const NON_GUID_SAMPLES = [
+  "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz",
+  "550e8400-e29b-41d4-a716-44665544000",
+  "550e8400e29b41d4a716446655440000",
+];
+
 function isGuidNode(node: Record<string, unknown>): boolean {
   if (node.format === "uuid") return true;
-  return patternOf(node)?.test(CANONICAL_UUID) ?? false;
+  const regex = patternOf(node);
+  if (!regex || !regex.test(CANONICAL_UUID)) return false;
+  return NON_GUID_SAMPLES.every((s) => !regex.test(s));
 }
 
 function walk(
