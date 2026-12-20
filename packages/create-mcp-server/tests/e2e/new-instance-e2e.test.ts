@@ -433,23 +433,32 @@ describeOrSkip("new-instance E2E", () => {
     });
     umbracoProcess.stderr?.on("data", () => {});
 
-    // Wait for restart
+    // Wait for restart. Probe the same version-aware docs UI as above — a
+    // hardcoded /umbraco/swagger/ never answers on 18+, which silently burned
+    // the full timeout on every run.
     const restartStart = Date.now();
-    while (Date.now() - restartStart < 120_000) {
+    let restarted = false;
+    while (!restarted && Date.now() - restartStart < 120_000) {
       if (detectedUrl) {
-        try {
-          const resp = await fetch(`${detectedUrl}/umbraco/swagger/`, {
-            signal: AbortSignal.timeout(5_000),
-          });
-          if (resp.ok) {
-            baseUrl = detectedUrl;
-            console.log(`[new-instance-e2e] Umbraco restarted at ${baseUrl}`);
-            break;
+        for (const uiUrl of docsUiCandidates(detectedUrl)) {
+          try {
+            const resp = await fetch(uiUrl, { signal: AbortSignal.timeout(5_000) });
+            if (resp.ok) {
+              restarted = true;
+              baseUrl = detectedUrl;
+              break;
+            }
+          } catch {
+            // Not ready yet
           }
-        } catch {}
+        }
       }
-      await new Promise((r) => setTimeout(r, 2000));
+      if (!restarted) await new Promise((r) => setTimeout(r, 2000));
     }
+    expect(restarted).toBe(true);
+    console.log(
+      `[new-instance-e2e] Umbraco restarted at ${baseUrl} (${Math.round((Date.now() - restartStart) / 1000)}s)`,
+    );
   }, 300_000);
 
   // ── Step 4: Check API user creation ─────────────────────────────────────

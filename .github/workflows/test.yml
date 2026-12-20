@@ -26,8 +26,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The old single "Test Suite" job ran everything serially (~6–7 min) and was
+  # the slowest job on every PR. It is split in two so the Umbraco-dependent
+  # Playwright suites run alongside the build/unit/integration work instead of
+  # after it. Each job repeats `npm ci` + build (~45s), which is far less than
+  # the serial time saved, and a lint/unit failure now surfaces in ~2 min.
   test:
-    name: Test Suite
+    name: Build, Unit & Integration
     runs-on: ubuntu-latest
     # Skip on the main→dev release-sync PR: it only fast-forwards version-bump
     # commits that already passed full CI on their way into main. The sync
@@ -41,13 +46,10 @@ jobs:
     # emptiness never colliding with the literal branch name. The push that
     # lands the merged chore/merge-main-to-dev PR onto dev is a different,
     # meaningful event (verifying dev is green post-release) and must still
-    # run — it is deliberately NOT skipped.
+    # run — it is deliberately NOT skipped. The same gate is on `e2e` below.
     if: ${{ github.event_name != 'pull_request' || github.head_ref != 'chore/merge-main-to-dev' }}
 
     env:
-      UMBRACO_CLIENT_ID: umbraco-back-office-mcp
-      UMBRACO_CLIENT_SECRET: '1234567890'
-      UMBRACO_BASE_URL: https://localhost:5201
       NODE_TLS_REJECT_UNAUTHORIZED: '0'
 
     steps:
@@ -59,18 +61,6 @@ jobs:
         with:
           node-version: '^22.23.4'
           cache: 'npm'
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
 
       - name: Install npm dependencies
         run: npm ci
@@ -144,7 +134,35 @@ jobs:
       - name: Wrangler integration tests
         run: npm run test:integration
 
-      # ── Tests requiring Umbraco ──
+  e2e:
+    name: Hosted MCP E2E
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.head_ref != 'chore/merge-main-to-dev' }}
+
+    env:
+      UMBRACO_CLIENT_ID: umbraco-back-office-mcp
+      UMBRACO_CLIENT_SECRET: '1234567890'
+      UMBRACO_BASE_URL: https://localhost:5201
+      NODE_TLS_REJECT_UNAUTHORIZED: '0'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Start Umbraco first, so its restore/build/boot overlaps the npm
+      #    install and builds below instead of being waited on afterwards ──
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-
 
       - name: Setup .NET dev certs
         run: dotnet dev-certs https
@@ -158,6 +176,35 @@ jobs:
           Umbraco__CMS__Imaging__HMACSecretKey="$HMAC_SECRET_KEY" \
           dotnet run --no-launch-profile > /tmp/umbraco.log 2>&1 &
           echo $! > /tmp/umbraco.pid
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '^22.23.4'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # The Playwright and chained suites boot template/src/worker.ts (and the
+      # chained test worker) via wrangler, which resolves the built SDK and
+      # hosted packages; the template build generates its tool types.
+      - name: Build SDK
+        run: npm run build
+
+      - name: Refresh workspace bin symlinks
+        run: npm rebuild
+
+      - name: Build template
+        run: npm run build -w template
+
+      - name: Build hosted MCP
+        run: npm run build -w packages/hosted-mcp
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      # ── Tests requiring Umbraco ──
 
       - name: Wait for Umbraco
         run: |
@@ -204,15 +251,6 @@ jobs:
           pkill -f workerd || true
           rm -rf .wrangler/tmp
           sleep 2
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Verify OAuth (pre-E2E)
-        run: |
-          RESP=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:5200/umbraco/management/api/v1/security/back-office/authorize?client_id=umbraco-back-office-mcp&redirect_uri=http://127.0.0.1:8787/callback&response_type=code&code_challenge=test&code_challenge_method=S256" --max-redirs 0 2>&1 || true)
-          echo "OAuth client check: HTTP $RESP"
-          if [ "$RESP" = "302" ]; then echo "OK — client registered"; else echo "WARN — unexpected response"; fi
 
       - name: Hosted MCP Playwright E2E
         run: npx playwright test --config tests/hosted-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000
