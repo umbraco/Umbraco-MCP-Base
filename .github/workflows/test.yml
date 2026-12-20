@@ -211,8 +211,10 @@ jobs:
       - name: Build hosted MCP
         run: npm run build -w packages/hosted-mcp
 
+      # --with-deps apt-installs system libs; the runner's apt mirrors
+      # (e.g. packages.microsoft.com) intermittently 403. Retry once.
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium || { sleep 15; npx playwright install --with-deps chromium; }
 
       # ── Tests requiring Umbraco ──
 

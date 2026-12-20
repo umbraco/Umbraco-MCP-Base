@@ -311,6 +311,28 @@ describeOrSkip("new-instance E2E", () => {
     console.log("[new-instance-e2e] Step 2 passed: instance created with correct config");
   }, 300_000);
 
+  // Ready = runtime level "Run" AND the API docs UI is served. The docs UI
+  // alone is not enough: it answers while package migrations (Forms, starter
+  // kit) are still running, and hitting the instance then gets 503s — and
+  // killing it mid-migration for the restart below can leave the DB half
+  // migrated (seen as a SQL deadlock + "Unattended upgrade failed").
+  async function isUmbracoReady(url: string): Promise<boolean> {
+    try {
+      const status = await fetch(`${url}/umbraco/management/api/v1/server/status`, {
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!status.ok || !(await status.text()).includes("Run")) return false;
+      // Probe the API docs UI: /umbraco/openapi/ on Umbraco 18+, /umbraco/swagger/ on ≤17.
+      for (const uiUrl of docsUiCandidates(url)) {
+        const resp = await fetch(uiUrl, { signal: AbortSignal.timeout(5_000) });
+        if (resp.ok) return true;
+      }
+    } catch {
+      // Not ready yet
+    }
+    return false;
+  }
+
   // ── Step 3: Start Umbraco and wait for healthy ──────────────────────────
   test("Step 3: start Umbraco and wait for healthy", async () => {
     console.log("[new-instance-e2e] Starting Umbraco...");
@@ -377,19 +399,10 @@ describeOrSkip("new-instance E2E", () => {
         continue;
       }
 
-      try {
-        // Probe the API docs UI: /umbraco/openapi/ on Umbraco 18+, /umbraco/swagger/ on ≤17.
-        for (const uiUrl of docsUiCandidates(detectedUrl)) {
-          const resp = await fetch(uiUrl, { signal: AbortSignal.timeout(5_000) });
-          if (resp.ok) {
-            healthy = true;
-            baseUrl = detectedUrl;
-            break;
-          }
-        }
-        if (healthy) break;
-      } catch {
-        // Not ready yet
+      if (await isUmbracoReady(detectedUrl)) {
+        healthy = true;
+        baseUrl = detectedUrl;
+        break;
       }
       await new Promise((r) => setTimeout(r, pollInterval));
     }
@@ -433,27 +446,22 @@ describeOrSkip("new-instance E2E", () => {
     });
     umbracoProcess.stderr?.on("data", () => {});
 
-    // Wait for restart. Probe the same version-aware docs UI as above — a
-    // hardcoded /umbraco/swagger/ never answers on 18+, which silently burned
-    // the full timeout on every run.
+    // Wait for restart with the same readiness check as above. (This used to
+    // poll a hardcoded /umbraco/swagger/, which never answers on 18+, so it
+    // silently burned its full 120s timeout on every run.)
     const restartStart = Date.now();
     let restarted = false;
     while (!restarted && Date.now() - restartStart < 120_000) {
-      if (detectedUrl) {
-        for (const uiUrl of docsUiCandidates(detectedUrl)) {
-          try {
-            const resp = await fetch(uiUrl, { signal: AbortSignal.timeout(5_000) });
-            if (resp.ok) {
-              restarted = true;
-              baseUrl = detectedUrl;
-              break;
-            }
-          } catch {
-            // Not ready yet
-          }
-        }
+      if (umbracoProcess.exitCode !== null) {
+        console.log(`[new-instance-e2e] Restarted Umbraco died with code ${umbracoProcess.exitCode}`);
+        break;
       }
-      if (!restarted) await new Promise((r) => setTimeout(r, 2000));
+      if (detectedUrl && (await isUmbracoReady(detectedUrl))) {
+        restarted = true;
+        baseUrl = detectedUrl;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
     }
     expect(restarted).toBe(true);
     console.log(
