@@ -1,4 +1,5 @@
 import { z } from "zod";
+import * as zm from "zod/mini";
 import type { ToolCollectionExport } from "../../types/index.js";
 import {
   NON_RFC_UMBRACO_KEYS,
@@ -76,5 +77,96 @@ describe("umbraco key schema guard", () => {
     expect(() =>
       expectToolSchemasAcceptUmbracoKeys([collectionOf({ inputSchema: { id: z.guid() } })], { minGuidFields: 2 })
     ).toThrow(/at least 2/);
+  });
+
+  describe("tool enumeration", () => {
+    const toolOf = (name: string, inputSchema: unknown) => ({
+      name,
+      description: "d",
+      inputSchema,
+      handler: async () => ({ content: [] }),
+    });
+    const withTools = (tools: unknown) =>
+      ({ metadata: { name: "col", displayName: "Col", description: "d" }, tools }) as unknown as ToolCollectionExport;
+
+    it("includes permission-gated tools", () => {
+      const c = withTools((user: { allowedSections: string[] }) =>
+        user.allowedSections.includes("settings") ? [toolOf("gated", { id: z.uuid() })] : []
+      );
+      expect(findUuidFieldsRejectingUmbracoKeys([c]).offenders.map((o) => o.tool)).toEqual(["gated"]);
+    });
+
+    it("includes version-gated tools", () => {
+      const c = withTools((_u: unknown, options?: { umbracoVersion?: string }) =>
+        options?.umbracoVersion ? [toolOf("newer", { id: z.uuid() })] : []
+      );
+      expect(findUuidFieldsRejectingUmbracoKeys([c]).offenders.map((o) => o.tool)).toEqual(["newer"]);
+    });
+
+    it("accepts tools given as an array", () => {
+      const c = withTools([toolOf("arr", { id: z.uuid() })]);
+      expect(findUuidFieldsRejectingUmbracoKeys([c]).offenders).toHaveLength(1);
+    });
+
+    it("names the collection when tools() throws", () => {
+      const c = withTools(() => {
+        throw new Error("boom");
+      });
+      expect(() => findUuidFieldsRejectingUmbracoKeys([c])).toThrow(/Collection "col".*boom/);
+    });
+  });
+
+  describe("schema coverage", () => {
+    it("flags z.string().pipe(z.uuid()) input", () => {
+      const { offenders } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({ inputSchema: { id: z.string().pipe(z.uuid()) } }),
+      ]);
+      expect(offenders).toHaveLength(1);
+      expect(offenders[0]).toMatchObject({ direction: "input", path: "$.id" });
+    });
+
+    it("flags z.uuid().regex(...) once, even though format is lost", () => {
+      const { offenders, guidFieldCount } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({ inputSchema: { id: z.uuid().regex(/^0/) } }),
+      ]);
+      expect(guidFieldCount).toBe(1);
+      expect(offenders).toHaveLength(1);
+    });
+
+    it("does not treat an unrelated pattern as a GUID field", () => {
+      const { guidFieldCount } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({ inputSchema: { s: z.string().regex(/^0/) } }),
+      ]);
+      expect(guidFieldCount).toBe(0);
+    });
+
+    it("accepts a full Zod Mini object schema", () => {
+      const { offenders } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({ inputSchema: zm.object({ id: zm.uuid() }) }),
+      ]);
+      expect(offenders).toHaveLength(1);
+    });
+
+    it("names collection/tool/direction when conversion fails", () => {
+      expect(() =>
+        findUuidFieldsRejectingUmbracoKeys([collectionOf({ inputSchema: "nope" })])
+      ).toThrow(/col\/tool input/);
+    });
+
+    it("does not walk default values", () => {
+      const { guidFieldCount } = findUuidFieldsRejectingUmbracoKeys([
+        collectionOf({
+          inputSchema: {
+            o: z.object({ a: z.string() }).default({ a: "x", format: "uuid" } as never),
+            p: z.any().default({ format: "uuid", pattern: "^x" }),
+          },
+        }),
+      ]);
+      expect(guidFieldCount).toBe(0);
+    });
+  });
+
+  it("z.guid() accepts every NON_RFC_UMBRACO_KEYS entry", () => {
+    for (const key of NON_RFC_UMBRACO_KEYS) expect(z.guid().safeParse(key).success).toBe(true);
   });
 });

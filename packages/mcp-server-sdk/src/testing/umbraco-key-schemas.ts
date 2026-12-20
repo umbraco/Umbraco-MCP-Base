@@ -6,8 +6,12 @@
  * with `-32602`. Use `z.guid()` for any field that holds an Umbraco key.
  */
 
-import { z, ZodType } from "zod";
 import type { ToolCollectionExport } from "../types/index.js";
+import { toJsonSchema } from "../helpers/strict-json-schema-tools.js";
+import { listAllCollectionTools } from "../cli/list-collection-tools.js";
+
+/** A canonical RFC 4122 uuid; a pattern accepting it is treated as a GUID field. */
+const CANONICAL_UUID = "550e8400-e29b-41d4-a716-446655440000";
 
 /** Known Umbraco keys that are valid GUIDs but not RFC 4122 UUIDs. */
 export const NON_RFC_UMBRACO_KEYS: readonly string[] = [
@@ -27,20 +31,25 @@ export interface UmbracoKeySchemaOffender {
 
 export interface UmbracoKeySchemaReport {
   offenders: UmbracoKeySchemaOffender[];
-  /** Number of `format: "uuid"` nodes inspected (strict and permissive) */
+  /** Number of distinct GUID fields inspected (strict and permissive) */
   guidFieldCount: number;
 }
 
-function toJsonSchema(schema: unknown): Record<string, unknown> | undefined {
-  if (!schema) return undefined;
-  const zodSchema =
-    schema instanceof ZodType
-      ? schema
-      : z.object(schema as Record<string, ZodType>);
-  return z.toJSONSchema(zodSchema, {
-    unrepresentable: "any",
-    io: "input",
-  }) as Record<string, unknown>;
+/** Keywords whose values are data, not subschemas. */
+const DATA_KEYWORDS = new Set(["default", "examples", "const", "enum"]);
+
+function patternOf(node: Record<string, unknown>): RegExp | undefined {
+  if (typeof node.pattern !== "string") return undefined;
+  try {
+    return new RegExp(node.pattern);
+  } catch {
+    return undefined;
+  }
+}
+
+function isGuidNode(node: Record<string, unknown>): boolean {
+  if (node.format === "uuid") return true;
+  return patternOf(node)?.test(CANONICAL_UUID) ?? false;
 }
 
 function walk(
@@ -54,8 +63,9 @@ function walk(
   }
   if (!node || typeof node !== "object") return;
   const obj = node as Record<string, unknown>;
-  if (obj.format === "uuid") visit(path, obj);
+  if (isGuidNode(obj)) visit(path, obj);
   for (const [key, child] of Object.entries(obj)) {
+    if (DATA_KEYWORDS.has(key)) continue;
     // Keywords whose value is a map of subschemas contribute their key to the path
     if (
       (key === "properties" || key === "$defs" || key === "definitions" || key === "patternProperties") &&
@@ -76,12 +86,21 @@ function walk(
 }
 
 /**
- * Pure scan: finds every `format: "uuid"` node in every tool's input and
- * output schema and reports those whose `pattern` rejects non-RFC Umbraco keys.
+ * Pure scan: finds every GUID field in every tool's input and output schema
+ * and reports those whose `pattern` rejects non-RFC Umbraco keys.
  *
- * A `format: "uuid"` node without a `pattern` is counted but not flagged (it
- * carries no stricter constraint to check). `z.guid()` emits a permissive
- * pattern; `z.uuid()` emits a strict RFC 4122 pattern and is flagged.
+ * Tools are enumerated like codegen does: with a permissive user, unioned
+ * across Umbraco versions, so permission- and version-gated tools are covered.
+ * Each schema (classic, Mini, or raw shape) is converted for both `io: "input"`
+ * and `io: "output"`, so transforms such as `z.string().pipe(z.uuid())` are
+ * seen on the side that carries the uuid.
+ *
+ * A node is a GUID field if it has `format: "uuid"` or a `pattern` accepting a
+ * canonical uuid (a strict `z.uuid()` with extra checks loses its `format`).
+ * Fields are counted and reported once per tool/direction/path. A GUID field
+ * without a `pattern` is counted but not flagged. `z.guid()` emits a
+ * permissive pattern; `z.uuid()` a strict RFC 4122 one and is flagged.
+ * `default`, `examples`, `const` and `enum` values are not walked.
  */
 export function findUuidFieldsRejectingUmbracoKeys(
   collections: ToolCollectionExport[]
@@ -90,27 +109,48 @@ export function findUuidFieldsRejectingUmbracoKeys(
   let guidFieldCount = 0;
 
   for (const collection of collections) {
-    for (const tool of collection.tools({} as never)) {
+    const collectionName = collection.metadata.name;
+    for (const tool of listAllCollectionTools(collection)) {
       const sides = [
         ["input", tool.inputSchema ?? tool.schema],
         ["output", tool.outputSchema],
       ] as const;
       for (const [direction, schema] of sides) {
-        walk(toJsonSchema(schema), "$", (path, node) => {
-          guidFieldCount++;
-          if (typeof node.pattern !== "string") return;
-          const regex = new RegExp(node.pattern);
-          const rejectedKeys = NON_RFC_UMBRACO_KEYS.filter((k) => !regex.test(k));
-          if (rejectedKeys.length > 0) {
+        if (!schema) continue;
+        // path -> rejected keys, merged across every node at that location
+        const found = new Map<string, Set<string>>();
+        for (const io of ["input", "output"] as const) {
+          let json: Record<string, unknown> | undefined;
+          try {
+            json = toJsonSchema(schema, io, { unrepresentable: "any", openOutputObjects: false });
+          } catch (cause) {
+            throw new Error(
+              `${collectionName}/${tool.name} ${direction}: could not convert schema to JSON Schema (io: ${io}): ${
+                cause instanceof Error ? cause.message : String(cause)
+              }`,
+              { cause }
+            );
+          }
+          walk(json, "$", (path, node) => {
+            const rejected = found.get(path) ?? new Set<string>();
+            found.set(path, rejected);
+            const regex = patternOf(node);
+            if (!regex) return;
+            for (const k of NON_RFC_UMBRACO_KEYS) if (!regex.test(k)) rejected.add(k);
+          });
+        }
+        guidFieldCount += found.size;
+        for (const [path, rejected] of found) {
+          if (rejected.size > 0) {
             offenders.push({
-              collection: collection.metadata.name,
+              collection: collectionName,
               tool: tool.name,
               direction,
               path,
-              rejectedKeys,
+              rejectedKeys: [...rejected],
             });
           }
-        });
+        }
       }
     }
   }
