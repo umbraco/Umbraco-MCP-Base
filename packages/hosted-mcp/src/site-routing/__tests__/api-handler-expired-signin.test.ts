@@ -163,7 +163,8 @@ describe("createSiteRoutingApiHandler — expired Umbraco sign-in", () => {
   it("passes through (fails open) when the KV read throws", async () => {
     const base = makeBase();
     const kv = makeKv({});
-    kv.get.mockRejectedValueOnce(new Error("kv unavailable"));
+    // Every read throws: the check before forwarding and the one after an initialize 200.
+    kv.get.mockRejectedValue(new Error("kv unavailable"));
     const { env, revokeGrant } = makeEnv(kv);
 
     const response = await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
@@ -435,18 +436,106 @@ describe("failed session start: the same request gets the 401", () => {
     expect(revokeGrant).not.toHaveBeenCalled();
   });
 
-  it("checks the entry again only after a 5xx, not after other answers", async () => {
-    const { env, kv } = await signedIn();
-    const lookupsFor = async (status: number) => {
+  /** An initialize POST: no session id. */
+  const initializeRequest = () => mcpRequest();
+
+  /** A request inside a session the caller's sign-in started: carries the sealed id. */
+  async function sessionRequest(): Promise<Request> {
+    const { hashWithKey } = await import("../../telemetry/request-telemetry.js");
+    const tag = await hashWithKey("mcp-session:s1", TOKEN_KEY);
+    const request = mcpRequest();
+    request.headers.set("mcp-session-id", `s1.${tag}`);
+    return request;
+  }
+
+  it("returns 401 instead of an empty 200 when an initialize POST's session start deletes the entry", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const cancel = jest.fn(async () => undefined);
+    const base = {
+      fetch: jest.fn<FetchHandler>(async (_request, sessionEnv) => {
+        await deleteEntry(sessionEnv);
+        const response = new Response(null, {
+          status: 200,
+          headers: { "content-type": "text/event-stream", "mcp-session-id": "s1" },
+        });
+        Object.defineProperty(response, "body", { value: { cancel } });
+        return response;
+      }),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    expect401(response, revokeGrant);
+    expect(response.headers.get("mcp-session-id")).toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes an initialize 200 through when the entry is still there", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const base = {
+      fetch: jest.fn<FetchHandler>(
+        async () =>
+          new Response("event: message\n\n", {
+            status: 200,
+            headers: { "content-type": "text/event-stream", "mcp-session-id": "s1" },
+          })
+      ),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("event: message\n\n");
+    expect(response.headers.get("mcp-session-id")).toMatch(/^s1\.[0-9a-f]+$/);
+    expect(revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it("fails open when the post-forward KV read throws on an initialize 200", async () => {
+    const { env, kv, revokeGrant } = await signedIn();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const base = {
+      fetch: jest.fn<FetchHandler>(async () => {
+        kv.get.mockRejectedValueOnce(new Error("kv unavailable"));
+        return new Response("ok", { status: 200, headers: { "mcp-session-id": "s1" } });
+      }),
+    };
+
+    try {
+      const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("ok");
+      expect(revokeGrant).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  describe("extra lookup after the session answers", () => {
+    const lookupsAfter = async (status: number, makeRequest: () => Request | Promise<Request>) => {
+      const { env, kv } = await signedIn();
+      const request = await makeRequest();
       kv.get.mockClear();
       const base = { fetch: jest.fn<FetchHandler>(async () => new Response("", { status })) };
-      await createSiteRoutingApiHandler(base).fetch(mcpRequest(), env, ctxWithProps());
+      await createSiteRoutingApiHandler(base).fetch(request, env, ctxWithProps());
       return kv.get.mock.calls.length;
     };
 
-    const once = await lookupsFor(404);
-    expect(once).toBeGreaterThan(0);
-    expect(await lookupsFor(200)).toBe(once);
-    expect(await lookupsFor(500)).toBe(once * 2);
+    it("does no extra lookup after a 200 to a request that carries a valid session id", async () => {
+      const once = await lookupsAfter(404, initializeRequest);
+      expect(once).toBeGreaterThan(0);
+      expect(await lookupsAfter(200, sessionRequest)).toBe(once);
+    });
+
+    it("does exactly one extra lookup after a 200 to an initialize POST", async () => {
+      const once = await lookupsAfter(404, initializeRequest);
+      expect(await lookupsAfter(200, initializeRequest)).toBe(once * 2);
+    });
+
+    it("does one extra lookup after a 5xx, none after a 404", async () => {
+      const once = await lookupsAfter(404, initializeRequest);
+      expect(await lookupsAfter(500, initializeRequest)).toBe(once * 2);
+      expect(await lookupsAfter(500, sessionRequest)).toBe(once * 2);
+    });
   });
 });

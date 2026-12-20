@@ -128,6 +128,11 @@ export interface SiteRoutingApiHandlerOptions {
  * `request_rejected`) and fails its start (`UmbracoSignInUnavailableError`).
  * That failure reaches this wrapper as a thrown error or a 5xx, so the check
  * runs again then, and the same request gets the 401 rather than the error.
+ * A streamable-HTTP `initialize` POST (a POST with no `mcp-session-id`) is the
+ * exception: partyserver catches the failed start and closes the socket, so
+ * `McpAgent.serve()` answers `200 text/event-stream` around an empty stream.
+ * The Durable Object has already deleted the entry by then, so the check also
+ * runs after a 200 to such a request, once per new session (#526).
  * A failure for any other reason (Umbraco unreachable, a KV outage) leaves
  * the entry, so the error passes through unchanged.
  *
@@ -165,10 +170,16 @@ export function createSiteRoutingApiHandler(
         request = new Request(url.toString(), request);
       }
       // A session whose Umbraco refresh is rejected during this request
-      // deletes the inner entry and fails its start (`UmbracoSignInUnavailableError`),
-      // which reaches us as a thrown error or a 5xx. Without a second check the
-      // client would get that error, and only its next request the 401 that
-      // sends it back to sign-in. So check again, on the failure path only.
+      // deletes the inner entry and fails its start (`UmbracoSignInUnavailableError`).
+      // That reaches us as a thrown error or a 5xx, except for an `initialize`
+      // POST: partyserver turns the failed start into a closed socket, so
+      // `McpAgent.serve()` answers a 200 with an empty stream. Without a second
+      // check the client would get that error (or hang), and only its next
+      // request the 401 that sends it back to sign-in. So check again, on the
+      // failure path and after a 200 that starts a session. `original` still
+      // carries the client's (sealed) session id, so a request that names a
+      // session never counts as a start.
+      const startsSession = original.method === "POST" && !original.headers.has(SESSION_HEADER);
       let response: Response;
       try {
         response = await baseHandler.fetch(request, env, ctx);
@@ -177,7 +188,7 @@ export function createSiteRoutingApiHandler(
         if (gone) return gone;
         throw error;
       }
-      if (response.status >= 500) {
+      if (response.status >= 500 || (startsSession && response.ok)) {
         const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
         if (gone) {
           await response.body?.cancel();
