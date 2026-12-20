@@ -506,6 +506,8 @@ describe("failed session start: the same request gets the 401", () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toBe("ok");
       expect(revokeGrant).not.toHaveBeenCalled();
+      // The post-forward read actually ran and hit the failure (not skipped).
+      expect(errorSpy).toHaveBeenCalled();
     } finally {
       errorSpy.mockRestore();
     }
