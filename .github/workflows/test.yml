@@ -234,10 +234,28 @@ jobs:
       - name: Build hosted MCP
         run: npm run build -w packages/hosted-mcp
 
-      # --with-deps apt-installs system libs; the runner's apt mirrors
-      # (e.g. packages.microsoft.com) intermittently 403. Retry once.
+      # Playwright's pinned Chromium, cached by Playwright version, and
+      # installed WITHOUT --with-deps. The runner image ships Google Chrome,
+      # which already pulls in the shared libs Chromium needs; what
+      # --with-deps added on top was mostly fonts, behind an apt-get update
+      # that was slow and intermittently 403'd. If a lib ever is missing,
+      # Playwright fails at launch listing it — add --with-deps back then.
+      # (Running on the runner's Chrome instead was tried and measured
+      # slower: ~8s/~16s per hosted/chained suite.)
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium || { sleep 15; npx playwright install --with-deps chromium; }
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
 
       # ── Tests requiring Umbraco ──
 
