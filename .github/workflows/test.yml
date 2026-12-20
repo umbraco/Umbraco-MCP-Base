@@ -50,6 +50,9 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.head_ref != 'chore/merge-main-to-dev' }}
 
     env:
+      UMBRACO_CLIENT_ID: umbraco-back-office-mcp
+      UMBRACO_CLIENT_SECRET: '1234567890'
+      UMBRACO_BASE_URL: https://localhost:5201
       NODE_TLS_REJECT_UNAUTHORIZED: '0'
 
     steps:
