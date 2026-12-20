@@ -116,6 +116,24 @@ Umbraco APIs wrap references to other entities in a nested object — most commo
 scalar (`parentId`, `path`) and rebuild the nested object inside the handler. See
 `references/schema-flattening.md` for the full pattern, the when-to-apply matrix, and the rules.
 
+## Identifiers
+
+Any field holding an Umbraco key — entity and type keys, block `contentKey` / `areaKey`,
+parent/target IDs, `ids` arrays — uses `z.guid()`, in input **and** output schemas.
+
+Umbraco keys are GUID-shaped (`8-4-4-4-12` hex) but not always RFC 4122 UUIDs. Sequential IDs
+like `000005e3-0000-0000-0000-000000000000` and hash-derived keys from `string.ToGuid()` /
+`int.ToGuid()` typically have version/variant nibbles that `z.uuid()` rejects. In an input
+schema the call fails with `-32602` before it reaches Umbraco; in an output schema it fails
+*after* Umbraco has processed the request, so a successful create/update is reported as an error.
+
+```typescript
+parentId: z.guid().optional().describe("ID of the parent folder. Omit for the root."),
+```
+
+- `z.uuid()` is only for values that must be RFC 4122 and never come from Umbraco.
+- `z.guid()` still rejects malformed input: non-hex text, missing dashes, wrong length.
+
 ## Project Structure
 
 ```
