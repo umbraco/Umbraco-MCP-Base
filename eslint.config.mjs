@@ -46,6 +46,27 @@ export default defineConfig(
     },
   },
   {
+    // stdout is the MCP protocol stream in stdio mode; log to stderr instead.
+    files: ["packages/mcp-server-sdk/src/**/*.ts", "template/src/**/*.ts"],
+    ignores: [
+      "packages/mcp-server-sdk/src/cli/**",
+      "packages/mcp-server-sdk/src/evals/**",
+      "**/__tests__/**",
+      "**/*.test.ts",
+    ],
+    rules: {
+      "no-console": ["error", { allow: ["error", "warn"] }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[object.object.name='process'][object.property.name='stdout'][property.name='write']",
+          message: "stdout is the MCP protocol stream; use console.error.",
+        },
+      ],
+    },
+  },
+  {
     // Ambient declarations mirror third-party signatures, generics included.
     files: ["**/*.d.ts"],
     rules: { "@typescript-eslint/no-unused-vars": "off" },

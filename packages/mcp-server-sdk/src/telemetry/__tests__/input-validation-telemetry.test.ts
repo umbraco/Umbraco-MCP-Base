@@ -75,14 +75,12 @@ async function connect(options: {
     slices: ["create"],
     annotations: { destructiveHint: true },
     handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any);
+  });
   registerToolCollection(TOOL_NAME, "blocks");
   server.registerTool(
     TOOL_NAME,
     { description: tool.description, inputSchema, annotations: tool.annotations },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    tool.handler as any,
+    tool.handler,
   );
   useDraft202012ToolSchemas(server);
   for (let i = 0; i < (options.instrument ?? 1); i++) {
