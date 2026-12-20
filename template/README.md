@@ -94,7 +94,8 @@ import {
 } from "@umbraco-cms/mcp-server-sdk";
 
 const inputSchema = {
-  id: z.string().uuid(),
+  // Umbraco keys are not always RFC 4122, so use guid() rather than uuid()
+  id: z.guid(),
 };
 
 const myTool: ToolDefinition<typeof inputSchema> = {
