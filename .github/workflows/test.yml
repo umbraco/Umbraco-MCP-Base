@@ -375,7 +375,6 @@ jobs:
             mcr.microsoft.com/mssql/server:2022-latest > /tmp/sqlserver-start.log 2>&1 &
 
       - name: Setup Node.js
-        id: node
         if: steps.changes.outputs.e2e == 'true'
         uses: actions/setup-node@v7
         with:
@@ -388,23 +387,6 @@ jobs:
         id: week
         if: steps.changes.outputs.e2e == 'true'
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-
-      # Installed node_modules (all workspaces), so `npm ci` is skipped
-      # entirely on a hit. Exact key only — a partial node_modules is worse
-      # than a fresh install.
-      - name: Restore node_modules
-        id: nm-cache
-        if: steps.changes.outputs.e2e == 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            node_modules
-            packages/*/node_modules
-            template/node_modules
-            plugins/node_modules
-            plugins/*/node_modules
-            tests/cli/node_modules
-          key: nm-${{ runner.os }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
 
       # Own npm cache instead of setup-node's: setup-node keys on the root
       # lockfile only, so packages fetched for the scaffolded projects were
@@ -419,8 +401,7 @@ jobs:
           restore-keys: npm-e2e-${{ runner.os }}-
 
       - name: Install npm dependencies
-        id: npm-ci
-        if: steps.changes.outputs.e2e == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.changes.outputs.e2e == 'true'
         run: npm ci
 
       # Resolve the latest stable Umbraco here (same NuGet query the E2E
@@ -457,8 +438,6 @@ jobs:
           elif [ "${{ github.event_name }}" != "push" ]; then
             RUN=true
           elif [ "${{ steps.npm-cache.outputs.cache-hit }}" = "true" ] && [ "${{ steps.nuget-cache.outputs.cache-hit }}" = "true" ]; then
-            # node_modules isn't part of this test: it only needs the
-            # `npm ci` above, and "Save node_modules" handles it either way.
             RUN=false
             echo "Caches are warm for this week/version — nothing to do on push."
           else
@@ -513,19 +492,6 @@ jobs:
         run: npm run test:e2e:cleanup -w packages/create-mcp-server || true
 
       # Only the push (dev) run saves, and only on an exact-key miss.
-      - name: Save node_modules
-        if: success() && github.event_name == 'push' && steps.npm-ci.conclusion == 'success'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            node_modules
-            packages/*/node_modules
-            template/node_modules
-            plugins/node_modules
-            plugins/*/node_modules
-            tests/cli/node_modules
-          key: ${{ steps.nm-cache.outputs.cache-primary-key }}
-
       - name: Save npm cache
         if: success() && github.event_name == 'push' && steps.plan.outputs.run == 'true' && steps.npm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
