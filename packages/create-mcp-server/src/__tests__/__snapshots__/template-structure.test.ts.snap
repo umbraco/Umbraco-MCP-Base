@@ -21,6 +21,7 @@ exports[`template structure should match the expected file listing 1`] = `
   "scripts/start-umbraco.ps1",
   "scripts/start-umbraco.sh",
   "scripts/tunnels.sh",
+  "src/__tests__/entity-key-schemas.test.ts",
   "src/auth/auth-policies.ts",
   "src/auth/index.ts",
   "src/collections.ts",

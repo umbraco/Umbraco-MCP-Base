@@ -52,6 +52,7 @@ src/
 │   ├── store.ts               # In-memory mock data
 │   └── jest-setup.ts          # Test setup file
 ├── testing/                   # Test helpers specific to this project
+├── __tests__/entity-key-schemas.test.ts  # Guard: no strict uuid() on Umbraco keys (SDK helper)
 └── index.ts                   # Server entry point
 tests/
 └── evals/

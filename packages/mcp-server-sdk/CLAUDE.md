@@ -46,7 +46,7 @@ src/
 | Entry Point | Modules |
 |-------------|---------|
 | `.` (main) | helpers, types, config, tool-filtering, mcp-client, version-check, constants |
-| `./testing` | setupTestEnvironment, setupMswServer, snapshot normalization, mock helpers |
+| `./testing` | setupTestEnvironment, setupMswServer, snapshot normalization, mock helpers, `expectToolSchemasAcceptUmbracoKeys` / `NON_RFC_UMBRACO_KEYS` (schema guard: use `z.guid()`, not `z.uuid()`, for Umbraco keys) |
 | `./evals` | runScenarioTest, runAgentTest, verification helpers, configureEvals |
 | `./config` | getServerConfig |
 | `./helpers` | API call helpers, `resolveMediaTypeId` |

@@ -84,7 +84,7 @@ Note: `USE_MOCK_API=true` enables MSW interception. Without it, tests hit the re
 | Entry Point | Purpose |
 |-------------|---------|
 | `@umbraco-cms/mcp-server-sdk` | Main: tool helpers, decorators, types, config loaders, CLI helpers (`handleCliCommands`) |
-| `@umbraco-cms/mcp-server-sdk/testing` | Test utilities: setupTestEnvironment, setupMswServer, snapshot helpers |
+| `@umbraco-cms/mcp-server-sdk/testing` | Test utilities: setupTestEnvironment, setupMswServer, snapshot helpers, `expectToolSchemasAcceptUmbracoKeys` (non-RFC key schema guard) |
 | `@umbraco-cms/mcp-server-sdk/evals` | LLM eval framework: runScenarioTest, verification helpers |
 | `@umbraco-cms/mcp-server-sdk/config` | Configuration loading |
 | `@umbraco-cms/mcp-server-sdk/helpers` | API call helpers, `resolveMediaTypeId` |
