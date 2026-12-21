@@ -518,6 +518,7 @@ describe("failed session start: the same request gets a prompt error", () => {
     expect(warnings[0]).toMatch(/login=[0-9a-f]{12}/);
     expect(warnings[0]).not.toContain(TOKEN_KEY);
     expect(warnings[0]).not.toContain("secret-1");
+    expect(warnings[0]).not.toContain("read_error=");
   });
 
   it("returns 502 (fails open, no revoke) when the KV read after an empty stream throws", async () => {
@@ -535,6 +536,7 @@ describe("failed session start: the same request gets a prompt error", () => {
 
       await expect502(response);
       expect(revokeGrant).not.toHaveBeenCalled();
+      expect(emptyStreamWarnings()).toHaveLength(1);
       // The post-forward read actually ran and hit the failure (not skipped).
       expect(errorSpy).toHaveBeenCalled();
     } finally {
@@ -552,11 +554,11 @@ describe("failed session start: the same request gets a prompt error", () => {
     expect(revokeGrant).not.toHaveBeenCalled();
   });
 
-  it("treats a stream whose read fails before any byte as empty", async () => {
+  it("treats a stream whose read fails before any byte as empty, logging the error's name only", async () => {
     const { env } = await signedIn();
     const failing = new ReadableStream<Uint8Array>({
       pull(controller) {
-        controller.error(new Error("socket closed"));
+        controller.error(new TypeError("socket closed"));
       },
     });
     const base = { fetch: jest.fn<FetchHandler>(async () => sse(failing)) };
@@ -564,6 +566,10 @@ describe("failed session start: the same request gets a prompt error", () => {
     const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
 
     await expect502(response);
+    const warnings = emptyStreamWarnings();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("read_error=TypeError");
+    expect(warnings[0]).not.toContain("socket closed");
   });
 
   it("passes a stream with data through byte for byte, with the session id sealed", async () => {

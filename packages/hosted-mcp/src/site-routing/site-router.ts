@@ -132,8 +132,8 @@ export interface SiteRoutingApiHandlerOptions {
  * exception: partyserver catches the failed start and closes the socket, so
  * `McpAgent.serve()` answers `200 text/event-stream` around a stream that ends
  * with no bytes. So the wrapper reads a 200 to such a request up to its first
- * non-empty chunk. A stream that carries data passes through unchanged, with
- * no extra KV read. A stream that ends empty means the session didn't start:
+ * non-empty chunk. A stream that carries data is passed on byte for byte
+ * (its session id sealed as usual), with no extra KV read. A stream that ends empty means the session didn't start:
  * the check runs again, and the request gets the 401 if the entry is gone
  * (#526). Otherwise (Umbraco unreachable, the site no longer resolving, a
  * Management API blocked by a WAF, or a KV read that throws) it gets a `502`
@@ -145,8 +145,8 @@ export interface SiteRoutingApiHandlerOptions {
  * The second check relies on the Durable Object's delete being visible to
  * this Worker's KV read. KV only promises that in the location where the
  * write was made. A new session's Durable Object is normally created near the
- * Worker that started it, but where it isn't, the request gets the error and
- * the next request gets the 401, as before this check.
+ * Worker that started it, but where it isn't, the request gets the error (for
+ * an `initialize`, the `502`) and the next request gets the 401.
  */
 export function createSiteRoutingApiHandler(
   baseHandler: { fetch: FetchHandler },
@@ -203,18 +203,22 @@ export function createSiteRoutingApiHandler(
       }
       if (startsSession && response.status === 200) {
         const peeked = await peekFirstChunk(response);
-        if (peeked === null) {
+        if (!peeked.response) {
           const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
           if (gone) return gone;
           // Never the raw token key nor the bearer token (see `loginRef`).
           const login = session.tokenKey ? await loginRef(session.tokenKey, env) : "<none>";
+          // A read that failed (rather than ended) is the only cause the Worker sees; keep
+          // its error name in the one warn line, never its message (it isn't ours to log).
+          const readError =
+            "readError" in peeked ? ` read_error=${errorName(peeked.readError)}` : "";
           console.warn(
-            `[mcp-hosted] MCP session start ended with an empty stream; returning 502 login=${login}`
+            `[mcp-hosted] MCP session start ended with an empty stream; returning 502 login=${login}${readError}`
           );
           // Built fresh, before sealing: no `mcp-session-id` for a session that never started.
           return sessionStartFailed();
         }
-        response = peeked;
+        response = peeked.response;
       }
       return sealSessionForSignIn(response, session.tokenKey, session.sealed);
     },
@@ -233,28 +237,35 @@ function sessionStartFailed(): Response {
 }
 
 /**
- * Reads `response`'s body up to its first non-empty chunk. Returns `null` when
- * the body ends (or its read fails) before any byte, or is `null`; zero-length
- * chunks are skipped. Otherwise returns a response with the same status and
+ * Reads `response`'s body up to its first non-empty chunk. Returns
+ * `{ response: null }` when the body ends (or its read fails, with the error as
+ * `readError`) before any byte, or is `null`; zero-length chunks are skipped.
+ * Otherwise returns `{ response }`, a response with the same status and
  * headers whose body is that chunk followed by the rest of the original
  * stream. Cancelling the returned body cancels the original, so a client that
  * disconnects doesn't leave the session's writer and socket open.
  */
-async function peekFirstChunk(response: Response): Promise<Response | null> {
-  if (!response.body) return null;
+type PeekResult = { response: Response } | { response: null; readError?: unknown };
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
+
+async function peekFirstChunk(response: Response): Promise<PeekResult> {
+  if (!response.body) return { response: null };
   const reader = response.body.getReader();
   let first: Uint8Array | undefined;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return null;
+      if (done) return { response: null };
       if (value && value.byteLength > 0) {
         first = value;
         break;
       }
     }
-  } catch {
-    return null;
+  } catch (readError) {
+    return { response: null, readError };
   }
 
   const firstChunk = first;
@@ -276,11 +287,13 @@ async function peekFirstChunk(response: Response): Promise<Response | null> {
     },
     cancel: (reason) => reader.cancel(reason),
   });
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
+  return {
+    response: new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    }),
+  };
 }
 
 /**
