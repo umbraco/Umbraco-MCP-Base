@@ -130,11 +130,17 @@ export interface SiteRoutingApiHandlerOptions {
  * runs again then, and the same request gets the 401 rather than the error.
  * A streamable-HTTP `initialize` POST (a POST with no `mcp-session-id`) is the
  * exception: partyserver catches the failed start and closes the socket, so
- * `McpAgent.serve()` answers `200 text/event-stream` around an empty stream.
- * The Durable Object has already deleted the entry by then, so the check also
- * runs after a 200 to such a request, once per new session (#526).
- * A failure for any other reason (Umbraco unreachable, a KV outage) leaves
- * the entry, so the error passes through unchanged.
+ * `McpAgent.serve()` answers `200 text/event-stream` around a stream that ends
+ * with no bytes. So the wrapper reads a 200 to such a request up to its first
+ * non-empty chunk. A stream that carries data passes through unchanged, with
+ * no extra KV read. A stream that ends empty means the session didn't start:
+ * the check runs again, and the request gets the 401 if the entry is gone
+ * (#526). Otherwise (Umbraco unreachable, the site no longer resolving, a
+ * Management API blocked by a WAF, or a KV read that throws) it gets a `502`
+ * JSON-RPC error straight away rather than an empty 200 the client would wait
+ * 60 s on (#565). The Worker can't learn the real cause, so the message is
+ * generic; the Durable Object logs the real error.
+ * A thrown error or 5xx for any other reason passes through unchanged.
  *
  * The second check relies on the Durable Object's delete being visible to
  * this Worker's KV read. KV only promises that in the location where the
@@ -172,13 +178,13 @@ export function createSiteRoutingApiHandler(
       // A session whose Umbraco refresh is rejected during this request
       // deletes the inner entry and fails its start (`UmbracoSignInUnavailableError`).
       // That reaches us as a thrown error or a 5xx, except for an `initialize`
-      // POST: partyserver turns the failed start into a closed socket, so
+      // POST: partyserver turns any failed start into a closed socket, so
       // `McpAgent.serve()` answers a 200 with an empty stream. Without a second
       // check the client would get that error (or hang), and only its next
-      // request the 401 that sends it back to sign-in. So check again, on the
-      // failure path and after a 200 that starts a session. `original` still
-      // carries the client's (sealed) session id, so a request that names a
-      // session never counts as a start.
+      // request the 401 that sends it back to sign-in. So check again on the
+      // failure path, and when a 200 that starts a session ends with no bytes
+      // (see `peekFirstChunk`). `original` still carries the client's (sealed)
+      // session id, so a request that names a session never counts as a start.
       const startsSession = original.method === "POST" && !original.headers.has(SESSION_HEADER);
       let response: Response;
       try {
@@ -188,16 +194,93 @@ export function createSiteRoutingApiHandler(
         if (gone) return gone;
         throw error;
       }
-      if (response.status >= 500 || (startsSession && response.ok)) {
+      if (response.status >= 500) {
         const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
         if (gone) {
           await response.body?.cancel();
           return gone;
         }
       }
+      if (startsSession && response.status === 200) {
+        const peeked = await peekFirstChunk(response);
+        if (peeked === null) {
+          const gone = await rejectIfUmbracoSignInGone(original, env, ctx);
+          if (gone) return gone;
+          // Never the raw token key nor the bearer token (see `loginRef`).
+          const login = session.tokenKey ? await loginRef(session.tokenKey, env) : "<none>";
+          console.warn(
+            `[mcp-hosted] MCP session start ended with an empty stream; returning 502 login=${login}`
+          );
+          // Built fresh, before sealing: no `mcp-session-id` for a session that never started.
+          return sessionStartFailed();
+        }
+        response = peeked;
+      }
       return sealSessionForSignIn(response, session.tokenKey, session.sealed);
     },
   };
+}
+
+const SESSION_START_FAILED_MESSAGE =
+  "The MCP session couldn't start. Try again; if it keeps failing, reconnect and check that the Umbraco site is reachable.";
+
+/** The `502` for an `initialize` whose session ended without a byte. No `Retry-After`: nothing says when. */
+function sessionStartFailed(): Response {
+  return new Response(
+    JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, message: SESSION_START_FAILED_MESSAGE }, id: null }),
+    { status: 502, headers: { "Content-Type": "application/json" } }
+  );
+}
+
+/**
+ * Reads `response`'s body up to its first non-empty chunk. Returns `null` when
+ * the body ends (or its read fails) before any byte, or is `null`; zero-length
+ * chunks are skipped. Otherwise returns a response with the same status and
+ * headers whose body is that chunk followed by the rest of the original
+ * stream. Cancelling the returned body cancels the original, so a client that
+ * disconnects doesn't leave the session's writer and socket open.
+ */
+async function peekFirstChunk(response: Response): Promise<Response | null> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  let first: Uint8Array | undefined;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return null;
+      if (value && value.byteLength > 0) {
+        first = value;
+        break;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  const firstChunk = first;
+  let sentFirst = false;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!sentFirst) {
+        sentFirst = true;
+        controller.enqueue(firstChunk);
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 /**
