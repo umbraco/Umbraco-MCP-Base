@@ -5,6 +5,7 @@ import type { ToolCollectionExport } from "../../types/tool-collection.js";
 import type { AnyToolDefinition } from "../../types/tool-definition.js";
 import { runCodegen, CODEGEN_NEWEST_UMBRACO_VERSION } from "../generate-tool-types.js";
 import { isAtLeast } from "../../umbraco-version/request-context.js";
+import { emptyOutputShape } from "../../helpers/empty-output.js";
 
 function makeCollections(): ToolCollectionExport[] {
   const getThing: AnyToolDefinition = {
@@ -259,6 +260,30 @@ describe("runCodegen", () => {
       expect(skipped).toEqual([]);
       expect(output).toMatch(/interface ListThingsInput \{[^}]*q: string;[^}]*limit\?: number;/s);
     });
+  });
+
+  it("emits an empty output type for a void tool declaring emptyOutputShape", async () => {
+    const { output, skipped } = await runCodegen({
+      collections: [
+        {
+          metadata: { name: "c", displayName: "C", description: "" },
+          tools: () => [
+            {
+              name: "delete-thing",
+              description: "d",
+              inputSchema: { id: z.string() },
+              outputSchema: emptyOutputShape,
+              slices: ["delete"],
+              handler: async () => ({ content: [] }),
+            } as AnyToolDefinition,
+          ],
+        },
+      ],
+      registryName: "T",
+    });
+    expect(skipped).toEqual([]);
+    expect(output).toMatch(/export interface DeleteThingOutput \{\}/);
+    expect(output).toContain('"delete-thing": { input: DeleteThingInput; output: DeleteThingOutput };');
   });
 });
 

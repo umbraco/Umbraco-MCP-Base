@@ -87,6 +87,14 @@ export {
   DRY_RUN_INTERCEPTS,
 } from "./helpers/dry-run.js";
 
+// Empty output schema for void tools
+export {
+  emptyOutputSchema,
+  emptyOutputShape,
+  withEmptyOutput,
+  type EmptyOutputShape,
+} from "./helpers/empty-output.js";
+
 // Server Reference (for tools that need elicitation)
 export {
   setServerRef,

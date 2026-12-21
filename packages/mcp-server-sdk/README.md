@@ -210,6 +210,22 @@ return executeVoidApiCall((client) =>
 );
 ```
 
+A void tool can still declare an output schema: use `emptyOutputShape`. `withStandardDecorators` then sets `structuredContent: {}` on a successful result, which the MCP SDK requires once a tool has an `outputSchema`, and `umbraco-mcp-generate-types` emits an empty object type instead of `unknown`. `content` stays `""`, error results are unchanged, and tools whose `outputSchema` is not empty are not affected. Stacks that don't use `withStandardDecorators` can apply `withEmptyOutput` themselves, closest to the handler.
+
+```typescript
+import { emptyOutputShape, executeVoidApiCall, withStandardDecorators } from '@umbraco-cms/mcp-server-sdk';
+
+export default withStandardDecorators({
+  name: 'delete-data-type',
+  description: 'Deletes a data type',
+  inputSchema: { id: z.string() },
+  outputSchema: emptyOutputShape,
+  slices: ['delete'],
+  handler: async ({ id }) =>
+    executeVoidApiCall((client) => client.deleteDataTypeById(id, CAPTURE_RAW_HTTP_RESPONSE)),
+});
+```
+
 #### `executeGetItemsApiCall(apiCall)`
 
 Executes a GET API call and wraps the result as `{ items: data }`.
@@ -226,7 +242,7 @@ return executeGetItemsApiCall((client) =>
 
 #### `withStandardDecorators(tool)`
 
-Applies all standard decorators: error handling and pre-execution checks.
+Applies all standard decorators: error handling, telemetry, cursor pagination, input sanitization, dry-run, pre-execution checks, and `structuredContent: {}` for void tools declaring `emptyOutputShape`.
 
 ```typescript
 import { withStandardDecorators } from '@umbraco-cms/mcp-server-sdk';
