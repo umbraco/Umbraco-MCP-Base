@@ -622,6 +622,44 @@ describe("failed session start: the same request gets a prompt error", () => {
     expect(cancel).toHaveBeenCalledWith("client gone");
   });
 
+  it.each([
+    ["an empty body", () => new Response("", { status: 200 })],
+    ["an empty stream", () => new Response(streamOf([]).stream, { status: 200 })],
+  ])("passes an empty 200 to a request that carries a session id through (%s)", async (_label, makeResponse) => {
+    const { env, revokeGrant } = await signedIn();
+    const base = { fetch: jest.fn<FetchHandler>(async () => makeResponse()) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(await sessionRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+    expect(revokeGrant).not.toHaveBeenCalled();
+    expect(emptyStreamWarnings()).toHaveLength(0);
+  });
+
+  it("does not read ahead on a 200 to a request that carries a session id", async () => {
+    const { env } = await signedIn();
+    // A live session stream that hasn't sent anything yet: reading ahead would wait forever.
+    const idle = new ReadableStream<Uint8Array>({ start() {} });
+    const base = { fetch: jest.fn<FetchHandler>(async () => new Response(idle, { status: 200 })) };
+
+    const pending = createSiteRoutingApiHandler(base).fetch(await sessionRequest(), env, ctxWithProps());
+    const timedOut = Symbol("timed out");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const result = await Promise.race([
+      pending,
+      new Promise<typeof timedOut>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), 500);
+      }),
+    ]);
+    clearTimeout(timer);
+
+    expect(result).not.toBe(timedOut);
+    const response = result as Response;
+    expect(response.status).toBe(200);
+    await response.body?.cancel();
+  });
+
   describe("extra lookup after the session answers", () => {
     const lookupsAfter = async (
       makeResponse: () => Response,
