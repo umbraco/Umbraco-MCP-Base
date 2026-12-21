@@ -817,6 +817,104 @@ describe("InProcessConnection input-schema rejection telemetry", () => {
   });
 });
 
+describe("InProcessConnection strictToolArguments", () => {
+  const spans: Array<Record<string, unknown>> = [];
+
+  beforeEach(() => {
+    spans.length = 0;
+    setTelemetryAdapter({
+      startSpan: async (_name, attributes, fn) => {
+        const recorded: Record<string, unknown> = { ...attributes };
+        spans.push(recorded);
+        return fn({
+          setAttribute(key, value) {
+            recorded[key] = value;
+          },
+        });
+      },
+    });
+  });
+
+  afterEach(() => {
+    clearTelemetryAdapter();
+  });
+
+  async function call(args: Record<string, unknown>, strictToolArguments?: boolean) {
+    const handler = jest
+      .fn<(args: unknown, extra: unknown) => Promise<CallToolResult>>()
+      .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+    const connection = new InProcessConnection({
+      transport: "in-process",
+      name: "forms",
+      strictToolArguments,
+      collections: [
+        {
+          metadata: { name: "form", displayName: "Form", description: "" },
+          tools: () => [
+            createToolDef({
+              name: "create-form",
+              description: "Creates a form",
+              slices: ["create"],
+              inputSchema: {
+                name: z.string(),
+                fields: z.array(z.object({ label: z.string(), required: z.boolean().default(false) })).default([]),
+              },
+              handler,
+            }),
+          ],
+        },
+      ],
+    });
+    return { result: await connection.callTool("create-form", args), handler };
+  }
+
+  it("rejects a top-level typo without calling the handler", async () => {
+    const { result, handler } = await call({ name: "a", nmae: "s3cr3t" }, true);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Invalid arguments for tool create-form");
+    expect(result.content[0].text).toContain("nmae");
+    expect(result.content[0].text).not.toContain("s3cr3t");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("rejects a nested typo by its path", async () => {
+    const { result, handler } = await call({ name: "a", fields: [{ label: "Email", mandatory: true }] }, true);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("fields[0].mandatory");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("runs a clean call, with defaults applied", async () => {
+    const { result, handler } = await call({ name: "a", fields: [{ label: "Email" }] }, true);
+
+    expect(result.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledWith(
+      { name: "a", fields: [{ label: "Email", required: false }] },
+      expect.anything(),
+    );
+    expect(spans).toHaveLength(0);
+  });
+
+  it("drops the same typo and runs the tool when the option is off", async () => {
+    const { result, handler } = await call({ name: "a", nmae: "b" });
+
+    expect(result.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledWith({ name: "a", fields: [] }, expect.anything());
+    expect(spans).toHaveLength(0);
+  });
+
+  it("records one span per rejection, with no key names", async () => {
+    await call({ name: "a", nmae: "b", fields: [{ label: "Email", mandatory: true }] }, true);
+
+    expect(spans).toHaveLength(1);
+    expect(spans[0][TelemetryAttributes.OUTCOME]).toBe("input_validation_error");
+    expect(spans[0][TelemetryAttributes.ERROR_TITLE]).toBe("unrecognized_keys");
+    expect(JSON.stringify(spans)).not.toMatch(/nmae|mandatory/);
+  });
+});
+
 describe("ToolCollectionExport.tools options", () => {
   it("still accepts and runs a collection that declares only tools(user)", async () => {
     // Compile-time half: this assignment must type-check without an options param.
