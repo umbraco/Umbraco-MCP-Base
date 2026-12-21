@@ -307,14 +307,18 @@ jobs:
           rm -rf .wrangler/tmp
           sleep 2
 
+      # --max-failures 2: when the environment is broken (e.g. Umbraco
+      # answering every authorize with a 500), every test fails the same way
+      # after ~70s incl. its retry. Without a cap the step ran until its
+      # 10-minute timeout; with it the job fails after two tests, ~2-3 min.
       - name: Hosted MCP Playwright E2E
         if: matrix.suite == 'hosted'
-        run: npx playwright test --config tests/hosted-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000
+        run: npx playwright test --config tests/hosted-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000 --max-failures 2
         timeout-minutes: 15
 
       - name: Chained MCP Playwright E2E
         if: matrix.suite == 'chained'
-        run: npx playwright test --config tests/hosted-chained-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000
+        run: npx playwright test --config tests/hosted-chained-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000 --max-failures 2
         timeout-minutes: 10
 
       - name: Upload Playwright traces
@@ -325,6 +329,17 @@ jobs:
           path: |
             tests/hosted-mcp-e2e/test-results/
             tests/hosted-chained-mcp-e2e/test-results/
+          retention-days: 7
+
+      # Umbraco's own log (started in "Start Umbraco"). Failures seen from the
+      # browser side, like "SQLite Error 6: database table is locked" on
+      # authorize, can't be explained without it.
+      - name: Upload Umbraco log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umbraco-log-${{ matrix.suite }}
+          path: /tmp/umbraco.log
           retention-days: 7
 
   cli-e2e:
