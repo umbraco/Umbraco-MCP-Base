@@ -163,7 +163,7 @@ describe("createSiteRoutingApiHandler — expired Umbraco sign-in", () => {
   it("passes through (fails open) when the KV read throws", async () => {
     const base = makeBase();
     const kv = makeKv({});
-    // Every read throws: the check before forwarding and the one after an initialize 200.
+    // Every read throws (the check before forwarding; the stream carries data, so no second one).
     kv.get.mockRejectedValue(new Error("kv unavailable"));
     const { env, revokeGrant } = makeEnv(kv);
 
@@ -335,7 +335,7 @@ describe("expired sign-in round trip: Durable Object delete → wrapper 401", ()
   });
 });
 
-describe("failed session start: the same request gets the 401", () => {
+describe("failed session start: the same request gets a prompt error", () => {
   /** A KV backed by a Map, so the real store and delete paths agree on keys. */
   function makeMapKv() {
     const data = new Map<string, string>();
@@ -448,18 +448,52 @@ describe("failed session start: the same request gets the 401", () => {
     return request;
   }
 
+  /** A stream that yields `chunks` in order, then ends. Records whether it was cancelled. */
+  function streamOf(chunks: Uint8Array[]) {
+    const cancel = jest.fn<(reason?: unknown) => void>();
+    let i = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (i < chunks.length) controller.enqueue(chunks[i++]);
+        else controller.close();
+      },
+      cancel,
+    });
+    return { stream, cancel };
+  }
+
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  /** `McpAgent.serve()`'s answer to an initialize POST: 200 SSE with a fresh session id. */
+  const sse = (body: BodyInit | null) =>
+    new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream", "mcp-session-id": "s1" },
+    });
+
+  const SESSION_START_FAILED =
+    "The MCP session couldn't start. Try again; if it keeps failing, reconnect and check that the Umbraco site is reachable.";
+
+  const expect502 = async (response: Response) => {
+    expect(response.status).toBe(502);
+    expect(response.headers.get("mcp-session-id")).toBeNull();
+    expect(response.headers.get("retry-after")).toBeNull();
+    const body = (await response.json()) as { jsonrpc: string; id: unknown; error: { message: string } };
+    expect(body.jsonrpc).toBe("2.0");
+    expect(body.id).toBeNull();
+    expect(body.error.message).toBe(SESSION_START_FAILED);
+  };
+
+  /** The 502-path warning lines. */
+  const emptyStreamWarnings = () =>
+    warnSpy.mock.calls.map((args: unknown[]) => String(args[0])).filter((l: string) => l.includes("empty stream"));
+
   it("returns 401 instead of an empty 200 when an initialize POST's session start deletes the entry", async () => {
     const { env, revokeGrant } = await signedIn();
-    const cancel = jest.fn(async () => undefined);
     const base = {
       fetch: jest.fn<FetchHandler>(async (_request, sessionEnv) => {
         await deleteEntry(sessionEnv);
-        const response = new Response(null, {
-          status: 200,
-          headers: { "content-type": "text/event-stream", "mcp-session-id": "s1" },
-        });
-        Object.defineProperty(response, "body", { value: { cancel } });
-        return response;
+        return sse(streamOf([]).stream);
       }),
     };
 
@@ -467,45 +501,42 @@ describe("failed session start: the same request gets the 401", () => {
 
     expect401(response, revokeGrant);
     expect(response.headers.get("mcp-session-id")).toBeNull();
-    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(emptyStreamWarnings()).toHaveLength(0);
   });
 
-  it("passes an initialize 200 through when the entry is still there", async () => {
+  it("returns 502 instead of an empty 200 when the entry is still there", async () => {
     const { env, revokeGrant } = await signedIn();
-    const base = {
-      fetch: jest.fn<FetchHandler>(
-        async () =>
-          new Response("event: message\n\n", {
-            status: 200,
-            headers: { "content-type": "text/event-stream", "mcp-session-id": "s1" },
-          })
-      ),
-    };
+    const hashedEnv = { ...env, TENANT_HASH_KEY: "tenant-hash-key" } as HostedMcpEnv;
+    const base = { fetch: jest.fn<FetchHandler>(async () => sse(streamOf([]).stream)) };
 
-    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), hashedEnv, ctxWithProps());
 
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("event: message\n\n");
-    expect(response.headers.get("mcp-session-id")).toMatch(/^s1\.[0-9a-f]+$/);
+    await expect502(response);
     expect(revokeGrant).not.toHaveBeenCalled();
+    const warnings = emptyStreamWarnings();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/login=[0-9a-f]{12}/);
+    expect(warnings[0]).not.toContain(TOKEN_KEY);
+    expect(warnings[0]).not.toContain("secret-1");
+    expect(warnings[0]).not.toContain("read_error=");
   });
 
-  it("fails open when the post-forward KV read throws on an initialize 200", async () => {
+  it("returns 502 (fails open, no revoke) when the KV read after an empty stream throws", async () => {
     const { env, kv, revokeGrant } = await signedIn();
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     const base = {
       fetch: jest.fn<FetchHandler>(async () => {
         kv.get.mockRejectedValueOnce(new Error("kv unavailable"));
-        return new Response("ok", { status: 200, headers: { "mcp-session-id": "s1" } });
+        return sse(streamOf([]).stream);
       }),
     };
 
     try {
       const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
 
-      expect(response.status).toBe(200);
-      expect(await response.text()).toBe("ok");
+      await expect502(response);
       expect(revokeGrant).not.toHaveBeenCalled();
+      expect(emptyStreamWarnings()).toHaveLength(1);
       // The post-forward read actually ran and hit the failure (not skipped).
       expect(errorSpy).toHaveBeenCalled();
     } finally {
@@ -513,31 +544,156 @@ describe("failed session start: the same request gets the 401", () => {
     }
   });
 
+  it("treats a null body as an empty stream", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const base = { fetch: jest.fn<FetchHandler>(async () => sse(null)) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    await expect502(response);
+    expect(revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it("treats a stream whose read fails before any byte as empty, logging the error's name only", async () => {
+    const { env } = await signedIn();
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new TypeError("socket closed"));
+      },
+    });
+    const base = { fetch: jest.fn<FetchHandler>(async () => sse(failing)) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    await expect502(response);
+    const warnings = emptyStreamWarnings();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("read_error=TypeError");
+    expect(warnings[0]).not.toContain("socket closed");
+  });
+
+  it("passes a stream with data through byte for byte, with the session id sealed", async () => {
+    const { env, revokeGrant } = await signedIn();
+    const chunks = ["event: message\n", "data: {\"jsonrpc\":\"2.0\"}\n\n"];
+    const base = {
+      fetch: jest.fn<FetchHandler>(async () => sse(streamOf(chunks.map(bytes)).stream)),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    expect(response.headers.get("mcp-session-id")).toMatch(/^s1\.[0-9a-f]+$/);
+    expect(await response.text()).toBe(chunks.join(""));
+    expect(revokeGrant).not.toHaveBeenCalled();
+    expect(emptyStreamWarnings()).toHaveLength(0);
+  });
+
+  it("skips zero-length chunks before the first data", async () => {
+    const { env } = await signedIn();
+    const base = {
+      fetch: jest.fn<FetchHandler>(async () => sse(streamOf([new Uint8Array(0), bytes("event: message\n\n")]).stream)),
+    };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("event: message\n\n");
+  });
+
+  it("cancels the session's stream when the client cancels the returned body", async () => {
+    const { env } = await signedIn();
+    // Stays open after its first chunk, as a live session's stream does.
+    const cancel = jest.fn<(reason?: unknown) => void>();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes("event: message\n\n"));
+      },
+      cancel,
+    });
+    const base = { fetch: jest.fn<FetchHandler>(async () => sse(stream)) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(initializeRequest(), env, ctxWithProps());
+    const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("event: message\n\n");
+    await reader.cancel("client gone");
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith("client gone");
+  });
+
+  it.each([
+    ["an empty body", () => new Response("", { status: 200 })],
+    ["an empty stream", () => new Response(streamOf([]).stream, { status: 200 })],
+  ])("passes an empty 200 to a request that carries a session id through (%s)", async (_label, makeResponse) => {
+    const { env, revokeGrant } = await signedIn();
+    const base = { fetch: jest.fn<FetchHandler>(async () => makeResponse()) };
+
+    const response = await createSiteRoutingApiHandler(base).fetch(await sessionRequest(), env, ctxWithProps());
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+    expect(revokeGrant).not.toHaveBeenCalled();
+    expect(emptyStreamWarnings()).toHaveLength(0);
+  });
+
+  it("does not read ahead on a 200 to a request that carries a session id", async () => {
+    const { env } = await signedIn();
+    // A live session stream that hasn't sent anything yet: reading ahead would wait forever.
+    const idle = new ReadableStream<Uint8Array>({ start() {} });
+    const base = { fetch: jest.fn<FetchHandler>(async () => new Response(idle, { status: 200 })) };
+
+    const pending = createSiteRoutingApiHandler(base).fetch(await sessionRequest(), env, ctxWithProps());
+    const timedOut = Symbol("timed out");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const result = await Promise.race([
+      pending,
+      new Promise<typeof timedOut>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), 500);
+      }),
+    ]);
+    clearTimeout(timer);
+
+    expect(result).not.toBe(timedOut);
+    const response = result as Response;
+    expect(response.status).toBe(200);
+    await response.body?.cancel();
+  });
+
   describe("extra lookup after the session answers", () => {
-    const lookupsAfter = async (status: number, makeRequest: () => Request | Promise<Request>) => {
+    const lookupsAfter = async (
+      makeResponse: () => Response,
+      makeRequest: () => Request | Promise<Request>
+    ) => {
       const { env, kv } = await signedIn();
       const request = await makeRequest();
       kv.get.mockClear();
-      const base = { fetch: jest.fn<FetchHandler>(async () => new Response("", { status })) };
+      const base = { fetch: jest.fn<FetchHandler>(async () => makeResponse()) };
       await createSiteRoutingApiHandler(base).fetch(request, env, ctxWithProps());
       return kv.get.mock.calls.length;
     };
+    const status = (code: number) => () => new Response("", { status: code });
 
     it("does no extra lookup after a 200 to a request that carries a valid session id", async () => {
-      const once = await lookupsAfter(404, initializeRequest);
+      const once = await lookupsAfter(status(404), initializeRequest);
       expect(once).toBeGreaterThan(0);
-      expect(await lookupsAfter(200, sessionRequest)).toBe(once);
+      expect(await lookupsAfter(status(200), sessionRequest)).toBe(once);
     });
 
-    it("does exactly one extra lookup after a 200 to an initialize POST", async () => {
-      const once = await lookupsAfter(404, initializeRequest);
-      expect(await lookupsAfter(200, initializeRequest)).toBe(once * 2);
+    it("does no extra lookup after an initialize 200 whose stream carries data", async () => {
+      const once = await lookupsAfter(status(404), initializeRequest);
+      expect(await lookupsAfter(() => sse("event: message\n\n"), initializeRequest)).toBe(once);
+    });
+
+    it("does exactly one extra lookup after an initialize 200 whose stream ends empty", async () => {
+      const once = await lookupsAfter(status(404), initializeRequest);
+      expect(await lookupsAfter(status(200), initializeRequest)).toBe(once * 2);
     });
 
     it("does one extra lookup after a 5xx, none after a 404", async () => {
-      const once = await lookupsAfter(404, initializeRequest);
-      expect(await lookupsAfter(500, initializeRequest)).toBe(once * 2);
-      expect(await lookupsAfter(500, sessionRequest)).toBe(once * 2);
+      const once = await lookupsAfter(status(404), initializeRequest);
+      expect(await lookupsAfter(status(500), initializeRequest)).toBe(once * 2);
+      expect(await lookupsAfter(status(500), sessionRequest)).toBe(once * 2);
     });
   });
 });
