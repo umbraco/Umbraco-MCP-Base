@@ -4,7 +4,7 @@
  * Tests the in-process MCP connection adapter.
  */
 
-import { describe, it, expect } from "@jest/globals";
+import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { InProcessConnection } from "../in-process-connection.js";
@@ -16,6 +16,8 @@ import {
   isAtLeast,
 } from "../../umbraco-version/request-context.js";
 import { TELEMETRY_CONTEXT_KEY } from "../../telemetry/request-context.js";
+import { setTelemetryAdapter, clearTelemetryAdapter } from "../../telemetry/adapter.js";
+import { TelemetryAttributes } from "../../telemetry/attributes.js";
 import {
   getActiveRequestContext,
   runWithRequestContext,
@@ -687,6 +689,229 @@ describe("InProcessConnection request-scoped context", () => {
     const [oldTools, newTools] = await Promise.all([oldSite, newSite]);
     expect(oldTools.tools.map((t) => t.name)).toEqual(["report"]);
     expect(newTools.tools.map((t) => t.name)).toEqual(["report", "publish"]);
+  });
+});
+
+describe("InProcessConnection input-schema rejection telemetry", () => {
+  interface RecordedSpan {
+    name: string;
+    attributes: Record<string, string | number | boolean>;
+  }
+  let spans: RecordedSpan[] = [];
+
+  beforeEach(() => {
+    spans = [];
+    setTelemetryAdapter({
+      startSpan: async (name, attributes, fn) => {
+        const recorded: RecordedSpan = { name, attributes: { ...attributes } };
+        spans.push(recorded);
+        return fn({
+          setAttribute(key, value) {
+            recorded.attributes[key] = value;
+          },
+        });
+      },
+    });
+  });
+
+  afterEach(() => {
+    clearTelemetryAdapter();
+  });
+
+  const connect = () =>
+    new InProcessConnection({
+      transport: "in-process",
+      name: "cms",
+      collections: [
+        {
+          metadata: { name: "document", displayName: "Document", description: "" },
+          tools: () => [
+            createToolDef({
+              name: "create-document-block",
+              description: "Creates a block",
+              slices: ["create"],
+              annotations: { destructiveHint: true },
+              inputSchema: {
+                values: z.array(z.object({ alias: z.string() })).min(1),
+                props: z.record(z.string(), z.number()).optional(),
+              },
+              handler: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
+            }),
+          ],
+        },
+      ],
+    });
+
+  it("records one input_validation_error span for a rejected chained call", async () => {
+    await connect().callTool("create-document-block", { values: [] }, { [TELEMETRY_CONTEXT_KEY]: telemetry });
+
+    expect(spans).toHaveLength(1);
+    expect(spans[0].name).toBe("tools/call create-document-block");
+    expect(spans[0].attributes).toMatchObject({
+      [TelemetryAttributes.OUTCOME]: "input_validation_error",
+      [TelemetryAttributes.ERROR_TITLE]: "values: too_small",
+      [TelemetryAttributes.GEN_AI_TOOL_NAME]: "create-document-block",
+      [TelemetryAttributes.COLLECTION]: "document",
+      [TelemetryAttributes.SLICES]: "create",
+      [TelemetryAttributes.DESTRUCTIVE]: true,
+      [TelemetryAttributes.READ_ONLY]: false,
+      [TelemetryAttributes.TENANT]: "hash-a",
+      [TelemetryAttributes.REGION]: "euwest01",
+      [TelemetryAttributes.LOGIN_SESSION]: "login-a",
+    });
+  });
+
+  it("takes tenant and region from the active request store when no context is passed", async () => {
+    await runWithRequestContext({ [TELEMETRY_CONTEXT_KEY]: telemetry }, () =>
+      connect().callTool("create-document-block", { values: [{ alias: 1 }] }),
+    );
+
+    expect(spans).toHaveLength(1);
+    expect(spans[0].attributes[TelemetryAttributes.ERROR_TITLE]).toBe("values.*.alias: invalid_type");
+    expect(spans[0].attributes[TelemetryAttributes.TENANT]).toBe("hash-a");
+  });
+
+  it("keeps the result text unchanged", async () => {
+    const withAdapter = await connect().callTool("create-document-block", { values: [] });
+    clearTelemetryAdapter();
+    const without = await connect().callTool("create-document-block", { values: [] });
+
+    expect(withAdapter).toEqual(without);
+    expect(withAdapter.content[0].text).toContain("Input validation error");
+  });
+
+  it("returns the same result when the telemetry adapter throws", async () => {
+    setTelemetryAdapter({
+      startSpan: () => {
+        throw new Error("exporter down");
+      },
+    });
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await connect().callTool("create-document-block", { values: [] });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Input validation error");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("never records argument values or caller-chosen keys", async () => {
+    const secret = "sk_live_SECRET_VALUE_123";
+    await connect().callTool("create-document-block", {
+      values: [{ alias: 42 }],
+      props: { [secret]: secret },
+    });
+
+    expect(spans).toHaveLength(1);
+    const serialized = JSON.stringify(spans);
+    expect(serialized).not.toContain(secret);
+    expect(spans[0].attributes[TelemetryAttributes.ERROR_TITLE]).toBe(
+      "values.*.alias: invalid_type, props.*: invalid_type",
+    );
+  });
+
+  it("records nothing for a valid call", async () => {
+    await connect().callTool("create-document-block", { values: [{ alias: "a" }] });
+    expect(spans).toHaveLength(0);
+  });
+});
+
+describe("InProcessConnection strictToolArguments", () => {
+  const spans: Array<Record<string, unknown>> = [];
+
+  beforeEach(() => {
+    spans.length = 0;
+    setTelemetryAdapter({
+      startSpan: async (_name, attributes, fn) => {
+        const recorded: Record<string, unknown> = { ...attributes };
+        spans.push(recorded);
+        return fn({
+          setAttribute(key, value) {
+            recorded[key] = value;
+          },
+        });
+      },
+    });
+  });
+
+  afterEach(() => {
+    clearTelemetryAdapter();
+  });
+
+  async function call(args: Record<string, unknown>, strictToolArguments?: boolean) {
+    const handler = jest
+      .fn<(args: unknown, extra: unknown) => Promise<CallToolResult>>()
+      .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+    const connection = new InProcessConnection({
+      transport: "in-process",
+      name: "forms",
+      strictToolArguments,
+      collections: [
+        {
+          metadata: { name: "form", displayName: "Form", description: "" },
+          tools: () => [
+            createToolDef({
+              name: "create-form",
+              description: "Creates a form",
+              slices: ["create"],
+              inputSchema: {
+                name: z.string(),
+                fields: z.array(z.object({ label: z.string(), required: z.boolean().default(false) })).default([]),
+              },
+              handler,
+            }),
+          ],
+        },
+      ],
+    });
+    return { result: await connection.callTool("create-form", args), handler };
+  }
+
+  it("rejects a top-level typo without calling the handler", async () => {
+    const { result, handler } = await call({ name: "a", nmae: "s3cr3t" }, true);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Invalid arguments for tool create-form");
+    expect(result.content[0].text).toContain("nmae");
+    expect(result.content[0].text).not.toContain("s3cr3t");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("rejects a nested typo by its path", async () => {
+    const { result, handler } = await call({ name: "a", fields: [{ label: "Email", mandatory: true }] }, true);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("fields[0].mandatory");
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("runs a clean call, with defaults applied", async () => {
+    const { result, handler } = await call({ name: "a", fields: [{ label: "Email" }] }, true);
+
+    expect(result.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledWith(
+      { name: "a", fields: [{ label: "Email", required: false }] },
+      expect.anything(),
+    );
+    expect(spans).toHaveLength(0);
+  });
+
+  it("drops the same typo and runs the tool when the option is off", async () => {
+    const { result, handler } = await call({ name: "a", nmae: "b" });
+
+    expect(result.isError).toBeFalsy();
+    expect(handler).toHaveBeenCalledWith({ name: "a", fields: [] }, expect.anything());
+    expect(spans).toHaveLength(0);
+  });
+
+  it("records one span per rejection, with no key names", async () => {
+    await call({ name: "a", nmae: "b", fields: [{ label: "Email", mandatory: true }] }, true);
+
+    expect(spans).toHaveLength(1);
+    expect(spans[0][TelemetryAttributes.OUTCOME]).toBe("input_validation_error");
+    expect(spans[0][TelemetryAttributes.ERROR_TITLE]).toBe("unrecognized_keys");
+    expect(JSON.stringify(spans)).not.toMatch(/nmae|mandatory/);
   });
 });
 

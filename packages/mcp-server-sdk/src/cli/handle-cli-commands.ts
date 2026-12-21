@@ -281,7 +281,8 @@ export async function handleCliCommands(
           }
           // The parse strips keys the schema doesn't declare, so a misspelled
           // argument would otherwise vanish without a word. Warn, don't fail:
-          // the MCP path accepts the same call.
+          // the MCP path accepts the same call, unless the server opted in to
+          // `useStrictToolArguments`, which --call doesn't look at.
           const strippedKeys = findStrippedArgKeys(args, parsed.data);
           if (strippedKeys.length > 0) {
             console.error(

@@ -14,6 +14,7 @@ import {
   discoverProxiedTools,
   createProxyHandler,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   jsonSchemaObjectToZodObject,
   runWithRequestContext,
   UMBRACO_VERSION_CONTEXT_KEY,
@@ -47,6 +48,13 @@ export interface RegisterChainedToolsOptions {
   chainedServer: ChainedServerConsentConfig & {
     /** Factory for the chained server's API client (e.g., `() => CmsClient.getClient()`) */
     clientFactory?: () => unknown;
+    /**
+     * Reject a call to a chained tool that has an argument key the tool's
+     * input schema doesn't declare, instead of dropping the key and running
+     * the tool. See `McpInProcessServerConfig.strictToolArguments`.
+     * @default false
+     */
+    strictToolArguments?: boolean;
   };
   /**
    * Whether to fetch the current user for per-user tool filtering.
@@ -126,6 +134,7 @@ export async function registerChainedTools(
       proxyTools: true,
       user: currentUser,
       clientFactory: chainedServer.clientFactory,
+      strictToolArguments: chainedServer.strictToolArguments,
     });
 
     // The session's per-request store values `createPerRequestServer` built
@@ -171,6 +180,11 @@ export async function registerChainedTools(
     // didn't exist yet), but chained tools registered here bring the
     // total above zero. Safe to call more than once on the same server.
     useDraft202012ToolSchemas(server);
+    // Chained tools' arguments are checked against the Zod schema built
+    // above, by the MCP SDK, before the proxy runs. A no-op when
+    // `createPerRequestServer` already instrumented this server (with the
+    // request's tenant/region); covers a server it didn't build.
+    useInputValidationTelemetry(server);
 
     return proxiedTools.length;
   } catch (error) {

@@ -46,7 +46,7 @@ src/
 | Entry Point | Modules |
 |-------------|---------|
 | `.` (main) | helpers, types, config, tool-filtering, mcp-client, version-check, constants |
-| `./testing` | setupTestEnvironment, setupMswServer, snapshot normalization, mock helpers |
+| `./testing` | setupTestEnvironment, setupMswServer, snapshot normalization, mock helpers, `expectToolSchemasAcceptUmbracoKeys` / `NON_RFC_UMBRACO_KEYS` (schema guard: use `z.guid()`, not `z.uuid()`, for Umbraco keys) |
 | `./evals` | runScenarioTest, runAgentTest, verification helpers, configureEvals |
 | `./config` | getServerConfig |
 | `./helpers` | API call helpers, `resolveMediaTypeId` |
@@ -67,6 +67,7 @@ src/
 - `executeGetApiCall` - GET single item
 - `executeGetItemsApiCall` - GET collections (wraps in `{ items: [...] }`)
 - `executeVoidApiCall` - DELETE/PUT/POST without response body
+- `emptyOutputShape` / `EmptyOutputShape` - `outputSchema` for a void tool; `withStandardDecorators` (via `withEmptyOutput`) then adds `structuredContent: {}` on success so MCP output validation passes
 - `CAPTURE_RAW_HTTP_RESPONSE` - Required option for all API calls
 - `configureApiClient` - Set up the API client provider (stdio/CLI/test fallback; the per-request store wins)
 - `resolveMediaTypeId` - Media type id by alias on the connected site, cached per base URL. Use instead of the `*_MEDIA_TYPE_ID` constants, which are fresh-install keys only

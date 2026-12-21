@@ -26,8 +26,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Cheap gate for the E2E jobs: docs-only PRs (every changed file is
+  # Markdown or under docs/) skip them. The `test` job always runs. The
+  # new-instance job runs the same script in-job instead of `needs:`-ing
+  # this one, because it is the longest job and can't afford the extra
+  # job startup before it.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      e2e: ${{ steps.diff.outputs.e2e }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Does this change need E2E?
+        id: diff
+        run: bash .github/scripts/e2e-needed.sh
+
+  # The old single "Test Suite" job ran everything serially (~6–7 min) and was
+  # the slowest job on every PR. It is split in two so the Umbraco-dependent
+  # Playwright suites run alongside the build/unit/integration work instead of
+  # after it. Each job repeats `npm ci` + build (~45s), which is far less than
+  # the serial time saved, and a lint/unit failure now surfaces in ~2 min.
   test:
-    name: Test Suite
+    name: Build, Unit & Integration
     runs-on: ubuntu-latest
     # Skip on the main→dev release-sync PR: it only fast-forwards version-bump
     # commits that already passed full CI on their way into main. The sync
@@ -41,7 +66,7 @@ jobs:
     # emptiness never colliding with the literal branch name. The push that
     # lands the merged chore/merge-main-to-dev PR onto dev is a different,
     # meaningful event (verifying dev is green post-release) and must still
-    # run — it is deliberately NOT skipped.
+    # run — it is deliberately NOT skipped. The same gate is on `e2e` below.
     if: ${{ github.event_name != 'pull_request' || github.head_ref != 'chore/merge-main-to-dev' }}
 
     env:
@@ -59,18 +84,6 @@ jobs:
         with:
           node-version: '^22.23.4'
           cache: 'npm'
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
 
       - name: Install npm dependencies
         run: npm ci
@@ -144,7 +157,45 @@ jobs:
       - name: Wrangler integration tests
         run: npm run test:integration
 
-      # ── Tests requiring Umbraco ──
+  # Matrixed so the hosted and chained Playwright suites (~105s and ~63s)
+  # run on separate runners instead of back to back. Both legs need their own
+  # Umbraco + build, which is already overlapped by starting Umbraco first.
+  e2e:
+    name: Hosted MCP E2E (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [hosted, chained]
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'chore/merge-main-to-dev') && needs.changes.outputs.e2e == 'true' }}
+
+    env:
+      UMBRACO_CLIENT_ID: umbraco-back-office-mcp
+      UMBRACO_CLIENT_SECRET: '1234567890'
+      UMBRACO_BASE_URL: https://localhost:5201
+      NODE_TLS_REJECT_UNAUTHORIZED: '0'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Start Umbraco first, so its restore/build/boot overlaps the npm
+      #    install and builds below instead of being waited on afterwards ──
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          # Only tests/umbraco-instance (Umbraco 17) is built here, so key on
+          # just its project files — not the shared 'latest Umbraco' cache.
+          key: nuget-instance-${{ hashFiles('tests/umbraco-instance/**/*.csproj') }}
+          restore-keys: nuget-instance-
 
       - name: Setup .NET dev certs
         run: dotnet dev-certs https
@@ -158,6 +209,55 @@ jobs:
           Umbraco__CMS__Imaging__HMACSecretKey="$HMAC_SECRET_KEY" \
           dotnet run --no-launch-profile > /tmp/umbraco.log 2>&1 &
           echo $! > /tmp/umbraco.pid
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '^22.23.4'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      # The Playwright and chained suites boot template/src/worker.ts (and the
+      # chained test worker) via wrangler, which resolves the built SDK and
+      # hosted packages; the template build generates its tool types.
+      - name: Build SDK
+        run: npm run build
+
+      - name: Refresh workspace bin symlinks
+        run: npm rebuild
+
+      - name: Build template
+        run: npm run build -w template
+
+      - name: Build hosted MCP
+        run: npm run build -w packages/hosted-mcp
+
+      # Playwright's pinned Chromium, cached by Playwright version, and
+      # installed WITHOUT --with-deps. The runner image ships Google Chrome,
+      # which already pulls in the shared libs Chromium needs; what
+      # --with-deps added on top was mostly fonts, behind an apt-get update
+      # that was slow and intermittently 403'd. If a lib ever is missing,
+      # Playwright fails at launch listing it — add --with-deps back then.
+      # (Running on the runner's Chrome instead was tried and measured
+      # slower: ~8s/~16s per hosted/chained suite.)
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Playwright browsers
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+
+      # ── Tests requiring Umbraco ──
 
       - name: Wait for Umbraco
         run: |
@@ -196,114 +296,201 @@ jobs:
           fi
 
       - name: Chained Wrangler integration tests
+        if: matrix.suite == 'chained'
         run: npm run test:integration:chained
 
       # Kill stale workerd processes and clean Wrangler temp dirs from integration tests
       - name: Clean up before E2E
+        if: matrix.suite == 'chained'
         run: |
           pkill -f workerd || true
           rm -rf .wrangler/tmp
           sleep 2
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Verify OAuth (pre-E2E)
-        run: |
-          RESP=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:5200/umbraco/management/api/v1/security/back-office/authorize?client_id=umbraco-back-office-mcp&redirect_uri=http://127.0.0.1:8787/callback&response_type=code&code_challenge=test&code_challenge_method=S256" --max-redirs 0 2>&1 || true)
-          echo "OAuth client check: HTTP $RESP"
-          if [ "$RESP" = "302" ]; then echo "OK — client registered"; else echo "WARN — unexpected response"; fi
-
+      # --max-failures 2: when the environment is broken (e.g. Umbraco
+      # answering every authorize with a 500), every test fails the same way
+      # after ~70s incl. its retry. Without a cap the step ran until its
+      # 10-minute timeout; with it the job fails after two tests, ~2-3 min.
       - name: Hosted MCP Playwright E2E
-        run: npx playwright test --config tests/hosted-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000
+        if: matrix.suite == 'hosted'
+        run: npx playwright test --config tests/hosted-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000 --max-failures 2
         timeout-minutes: 15
 
       - name: Chained MCP Playwright E2E
-        run: npx playwright test --config tests/hosted-chained-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000
+        if: matrix.suite == 'chained'
+        run: npx playwright test --config tests/hosted-chained-mcp-e2e/e2e/playwright.config.ts --retries 1 --timeout 120000 --max-failures 2
         timeout-minutes: 10
 
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.suite }}
           path: |
             tests/hosted-mcp-e2e/test-results/
             tests/hosted-chained-mcp-e2e/test-results/
           retention-days: 7
 
-  cli-e2e:
-    name: New-instance & Existing-instance E2E
-    runs-on: ubuntu-latest
-    # PR-only: this job spins up a SQL Server service and runs the full
-    # scaffold → init → compile → test E2E flow, the most expensive part of
-    # the suite. Every merge to dev/main already passed it on the PR that
-    # merged, so re-running on push would double this cost per merge for no
-    # new signal. See CLAUDE.md's release process for why chore/merge-main-to-dev
-    # is exempt on the pull_request path too (see note on the `test` job).
-    if: ${{ github.event_name == 'pull_request' && github.head_ref != 'chore/merge-main-to-dev' }}
+      # Umbraco's own log (started in "Start Umbraco"). Failures seen from the
+      # browser side, like "SQLite Error 6: database table is locked" on
+      # authorize, can't be explained without it.
+      - name: Upload Umbraco log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umbraco-log-${{ matrix.suite }}
+          path: /tmp/umbraco.log
+          retention-days: 7
 
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-latest
-        env:
-          ACCEPT_EULA: Y
-          MSSQL_SA_PASSWORD: Moloko99
-        ports:
-          - 1433:1433
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Moloko99 -C -Q 'SELECT 1' || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
+  cli-e2e:
+    name: New-instance E2E
+    runs-on: ubuntu-latest
+    # On PRs: runs unless the change is docs-only (see `changes`) or it is the
+    # main→dev release-sync PR (see the note on the `test` job).
+    #
+    # On push to dev: this is the cache warmer, not a re-test. Every merge
+    # already passed this suite on its PR, so a push only runs it when one of
+    # the caches below has no entry for the current key — i.e. the first dev
+    # push of a new ISO week, or after the lockfile, template/package.json or
+    # the latest stable Umbraco changes. Otherwise every step after the cache
+    # probe is skipped. Caches saved from dev are readable by every PR into
+    # dev; caches saved from a PR are not (GitHub scopes them to the PR),
+    # which is why PRs only ever restore and the push run is the sole writer.
+    if: ${{ github.event_name == 'push' || github.head_ref != 'chore/merge-main-to-dev' }}
 
     env:
       NODE_TLS_REJECT_UNAUTHORIZED: '0'
       TEST_SQL_CONNECTION_STRING: "Server=localhost,1433;User Id=sa;Password=Moloko99;TrustServerCertificate=True"
+      # Inherited by the `npm install`s the E2E runs inside scaffolded
+      # projects: serve from the npm cache below when possible and skip the
+      # audit/funding round-trips.
+      npm_config_prefer_offline: 'true'
+      npm_config_audit: 'false'
+      npm_config_fund: 'false'
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Does this change need E2E?
+        id: changes
+        run: bash .github/scripts/e2e-needed.sh
+
+      # SQL Server as a step, not a `services:` container: a service container
+      # is pulled and health-checked before the first step (~30s of pure
+      # waiting). Started in the background here, it boots while npm and the
+      # builds run; "Wait for SQL Server" blocks only on what's left.
+      - name: Start SQL Server (background)
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          nohup docker run -d --name sqlserver \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Moloko99 -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest > /tmp/sqlserver-start.log 2>&1 &
 
       - name: Setup Node.js
+        if: steps.changes.outputs.e2e == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '^22.23.4'
-          cache: 'npm'
+
+      # Both npm/NuGet caches are keyed on the ISO week so they are rebuilt
+      # weekly: cached npm metadata can't pin scaffolds to stale versions for
+      # long (prefer-offline), and NuGet doesn't accumulate old Umbraco versions.
+      - name: Compute cache week
+        id: week
+        if: steps.changes.outputs.e2e == 'true'
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # Own npm cache instead of setup-node's: setup-node keys on the root
+      # lockfile only, so packages fetched for the scaffolded projects were
+      # downloaded fresh every run.
+      - name: Restore npm cache (incl. scaffolded-project deps)
+        id: npm-cache
+        if: steps.changes.outputs.e2e == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: npm-e2e-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('package-lock.json', 'template/package.json') }}
+          restore-keys: npm-e2e-${{ runner.os }}-
+
+      - name: Install npm dependencies
+        if: steps.changes.outputs.e2e == 'true'
+        run: npm ci
+
+      # Resolve the latest stable Umbraco here (same NuGet query the E2E
+      # uses) and pass it to the test, so the NuGet cache key and the
+      # version PSW installs can't disagree if a release lands mid-run.
+      - name: Resolve latest stable Umbraco
+        id: umbraco
+        if: steps.changes.outputs.e2e == 'true'
+        run: |
+          VER=$(npx tsx packages/create-mcp-server/scripts/resolve-umbraco-version.ts latest)
+          echo "Latest stable Umbraco → $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      # That Umbraco's packages (CMS, Forms, starter kit, HostedAuth…) for
+      # the PSW-created site. A new Umbraco release changes the key; the
+      # restore-keys fall back to the previous one, which still has most of
+      # the shared dependencies.
+      - name: Restore NuGet cache
+        id: nuget-cache
+        if: steps.changes.outputs.e2e == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-umbraco-${{ steps.umbraco.outputs.version }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            nuget-umbraco-${{ steps.umbraco.outputs.version }}-
+            nuget-umbraco-
+
+      - name: Decide whether to run
+        id: plan
+        run: |
+          if [ "${{ steps.changes.outputs.e2e }}" != "true" ]; then
+            RUN=false
+          elif [ "${{ github.event_name }}" != "push" ]; then
+            RUN=true
+          elif [ "${{ steps.npm-cache.outputs.cache-hit }}" = "true" ] && [ "${{ steps.nuget-cache.outputs.cache-hit }}" = "true" ]; then
+            RUN=false
+            echo "Caches are warm for this week/version — nothing to do on push."
+          else
+            RUN=true
+            echo "Cache miss (npm=${{ steps.npm-cache.outputs.cache-hit }}, nuget=${{ steps.nuget-cache.outputs.cache-hit }}) — running to warm caches."
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
 
       - name: Setup .NET
+        if: steps.plan.outputs.run == 'true'
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Setup .NET dev certs
+        if: steps.plan.outputs.run == 'true'
         run: dotnet dev-certs https
 
       - name: Install PSW CLI
+        if: steps.plan.outputs.run == 'true'
         run: dotnet tool install -g PackageScriptWriter.Cli --prerelease
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-
-
-      - name: Install npm dependencies
-        run: npm ci
-
       - name: Build
+        if: steps.plan.outputs.run == 'true'
         run: npm run build && npm run build -w packages/hosted-mcp && npm run build -w packages/create-mcp-server
 
+      - name: Wait for SQL Server
+        if: steps.plan.outputs.run == 'true'
+        run: bash .github/scripts/wait-for-sqlserver.sh
+        timeout-minutes: 4
+
       - name: Run new-instance E2E tests
+        if: steps.plan.outputs.run == 'true'
         run: npm run test:e2e -w packages/create-mcp-server
         timeout-minutes: 15
         env:
           KEEP_E2E_ASSETS: 'true'
-
-      - name: Run existing-instance E2E tests
-        run: npm run test:e2e:existing -w packages/create-mcp-server
-        timeout-minutes: 10
+          TEST_UMBRACO_VERSION: ${{ steps.umbraco.outputs.version }}
 
       - name: Skill E2E (build tool + integration test)
         if: >-
@@ -316,8 +503,79 @@ jobs:
           CLAUDECODE: ''
 
       - name: Clean up E2E assets
-        if: always()
+        if: always() && steps.plan.outputs.run == 'true'
         run: npm run test:e2e:cleanup -w packages/create-mcp-server || true
+
+      # Only the push (dev) run saves, and only on an exact-key miss.
+      - name: Save npm cache
+        if: success() && github.event_name == 'push' && steps.plan.outputs.run == 'true' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+
+      - name: Save NuGet cache
+        if: success() && github.event_name == 'push' && steps.plan.outputs.run == 'true' && steps.nuget-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
+
+  # Split out of the new-instance job so the two run side by side. It needs
+  # no PSW and no latest-Umbraco packages: it runs a copy of
+  # tests/umbraco-instance (Umbraco 17) against a per-test SQL Server DB.
+  existing-e2e:
+    name: Existing-instance E2E
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && github.head_ref != 'chore/merge-main-to-dev' && needs.changes.outputs.e2e == 'true' }}
+
+    env:
+      NODE_TLS_REJECT_UNAUTHORIZED: '0'
+      TEST_SQL_CONNECTION_STRING: "Server=localhost,1433;User Id=sa;Password=Moloko99;TrustServerCertificate=True"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Start SQL Server (background)
+        run: |
+          nohup docker run -d --name sqlserver \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Moloko99 -p 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest > /tmp/sqlserver-start.log 2>&1 &
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      # Same cache the Hosted E2E jobs use (saved by their dev push runs).
+      - name: Restore NuGet cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-instance-${{ hashFiles('tests/umbraco-instance/**/*.csproj') }}
+          restore-keys: nuget-instance-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '^22.23.4'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build && npm run build -w packages/hosted-mcp && npm run build -w packages/create-mcp-server
+
+      - name: Wait for SQL Server
+        run: bash .github/scripts/wait-for-sqlserver.sh
+        timeout-minutes: 4
+
+      - name: Run existing-instance E2E tests
+        run: npm run test:e2e:existing -w packages/create-mcp-server
+        timeout-minutes: 10
 
   evals:
     name: LLM Eval Tests

@@ -14,6 +14,7 @@ import { ToolValidationError } from "./tool-validation-error.js";
 import { ConfirmationTimeoutError } from "./elicitation.js";
 import { withInputSanitization } from "./input-sanitizer.js";
 import { withDryRun } from "./dry-run.js";
+import { withEmptyOutput } from "./empty-output.js";
 import { withCursorPagination, type CursorPaginatedArgs } from "./cursor-pagination.js";
 import { withTelemetry } from "../telemetry/with-telemetry.js";
 import { toJsonSchema } from "./strict-json-schema-tools.js";
@@ -308,7 +309,7 @@ export function createToolAnnotations(tool: AnyToolDefinition): ToolAnnotations 
 
 /**
  * Standard decorator composition for all tools.
- * Applies: withErrorHandling → withTelemetry → withCursorPagination → withInputSanitization → withDryRun → withPreExecutionCheck → handler
+ * Applies: withErrorHandling → withTelemetry → withCursorPagination → withInputSanitization → withDryRun → withPreExecutionCheck → withEmptyOutput → handler
  *
  * Cursor pagination is applied after the inner decorators but before error handling,
  * so cursor decode errors are caught. Only affects tools with skip/take in their
@@ -328,15 +329,19 @@ export function withStandardDecorators<Args extends undefined | ZodRawShape, Out
   // which compose() can't express since it requires uniform types throughout.
   //
   // Execution order (innermost → outermost):
-  //   1. preExecutionCheck → 2. dryRun → 3. inputSanitization → 4. cursorPagination
-  //   → 5. telemetry → 6. errorHandling
+  //   1. emptyOutput → 2. preExecutionCheck → 3. dryRun → 4. inputSanitization
+  //   → 5. cursorPagination → 6. telemetry → 7. errorHandling
+  //
+  // withEmptyOutput wraps the handler directly, so it only touches the
+  // handler's own result (never a dry-run preview or a blocked-call error),
+  // and only for a tool whose outputSchema is empty.
   //
   // Telemetry sits directly inside error handling on purpose: withErrorHandling
   // converts thrown errors into tool results, so telemetry placed outside it
   // would record every failure as a success. Inside, failures arrive as
   // exceptions and get classified. It also stays outside withDryRun, so a
   // dry-run call is still counted — tagged as one rather than dropped.
-  const decorated = compose<Args, OutputArgs>(withInputSanitization, withDryRun, withPreExecutionCheck)(tool);
+  const decorated = compose<Args, OutputArgs>(withInputSanitization, withDryRun, withPreExecutionCheck, withEmptyOutput)(tool);
   const paginated = withCursorPagination(decorated);
   const instrumented = withTelemetry(paginated);
   return withErrorHandling(instrumented);

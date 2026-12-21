@@ -90,6 +90,14 @@ export {
   DRY_RUN_INTERCEPTS,
 } from "./dry-run.js";
 
+// Empty output schema for void tools
+export {
+  emptyOutputSchema,
+  emptyOutputShape,
+  withEmptyOutput,
+  type EmptyOutputShape,
+} from "./empty-output.js";
+
 // Server reference (for tools that need elicitation)
 export {
   setServerRef,
@@ -100,6 +108,9 @@ export {
 // Strict JSON Schema (draft 2020-12) tool schemas — works around an
 // upstream @modelcontextprotocol/sdk bug that always advertises draft-7
 export { useDraft202012ToolSchemas } from "./strict-json-schema-tools.js";
+// Opt-in: reject tool calls with argument keys the input schema doesn't declare
+export { useStrictToolArguments } from "./strict-tool-arguments.js";
+export { useInputValidationTelemetry } from "../telemetry/input-validation-telemetry.js";
 
 // Elicitation helpers
 export {
