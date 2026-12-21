@@ -137,6 +137,15 @@ describe("useStrictToolArguments", () => {
     expect(text).not.toContain("s3cr3t");
   });
 
+  it("cuts each listed key path to 100 characters", async () => {
+    const longKey = "x".repeat(5_000);
+    const { text, handler } = await call({ name: "a", [longKey]: 1 });
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(text).toContain(`${"x".repeat(100)}…`);
+    expect(text).not.toContain("x".repeat(101));
+  });
+
   it("leaves the SDK's own schema errors unchanged", async () => {
     const args = { name: 1, nmae: "b" };
 

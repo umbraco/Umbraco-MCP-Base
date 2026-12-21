@@ -19,11 +19,21 @@ import { installInputValidation } from "../telemetry/input-validation-telemetry.
 const MAX_LISTED_KEYS = 10;
 
 /**
+ * Longest key path an error names in full. The caller chooses the keys, so
+ * without this a few huge key names would all go back into the model's context.
+ */
+const MAX_PATH_LENGTH = 100;
+
+function truncatePath(path: string): string {
+  return path.length > MAX_PATH_LENGTH ? `${path.slice(0, MAX_PATH_LENGTH)}…` : path;
+}
+
+/**
  * Builds the error text for a call whose arguments had keys the tool's input
  * schema dropped. Used for direct calls and in-process chained calls alike, so
  * both reject the same calls with the same text (the MCP SDK adds its
  * `MCP error -32602:` prefix to a direct call's). Names key paths only,
- * never argument values.
+ * never argument values, and cuts each path to 100 characters.
  *
  * Internal to the SDK; not exported from the package.
  *
@@ -39,7 +49,7 @@ export function describeUnknownArguments(
   const keys = findStrippedArgKeys(rawArgs, parsedArgs);
   if (keys.length === 0) return undefined;
 
-  const listed = keys.slice(0, MAX_LISTED_KEYS).join(", ");
+  const listed = keys.slice(0, MAX_LISTED_KEYS).map(truncatePath).join(", ");
   const rest = keys.length - MAX_LISTED_KEYS;
   return (
     `Input validation error: Invalid arguments for tool ${toolName}: ` +
