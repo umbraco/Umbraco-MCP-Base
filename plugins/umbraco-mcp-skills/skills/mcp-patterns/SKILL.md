@@ -79,6 +79,8 @@ return executeVoidApiCall<Client>(
 );
 ```
 
+To give a void tool an output schema (so generated tool types say `output: {}`, not `unknown`), declare `outputSchema: emptyOutputShape` and keep calling `executeVoidApiCall`. `withStandardDecorators` adds `structuredContent: {}` on success.
+
 ### createToolResult / createToolResultError
 For custom responses (typically CREATE operations):
 ```typescript
