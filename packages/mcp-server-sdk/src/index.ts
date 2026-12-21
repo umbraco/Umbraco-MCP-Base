@@ -91,7 +91,6 @@ export {
 export {
   emptyOutputSchema,
   emptyOutputShape,
-  isEmptyOutputSchema,
   withEmptyOutput,
   type EmptyOutputShape,
 } from "./helpers/empty-output.js";

@@ -79,7 +79,7 @@ return executeVoidApiCall<Client>(
 );
 ```
 
-To give a void tool an output schema (so generated tool types say `output: {}`, not `unknown`), declare `outputSchema: emptyOutputShape` and keep calling `executeVoidApiCall`. `withStandardDecorators` adds `structuredContent: {}` on success.
+To give a void tool an output schema (so generated tool types say `output: {}`, not `unknown`), declare `outputSchema: emptyOutputShape` and keep calling `executeVoidApiCall`. `withStandardDecorators` adds `structuredContent: {}` on success. If you compose your own decorator stack instead of using `withStandardDecorators`, include `withEmptyOutput` (closest to the handler), or these tools fail MCP output validation.
 
 ### createToolResult / createToolResultError
 For custom responses (typically CREATE operations):

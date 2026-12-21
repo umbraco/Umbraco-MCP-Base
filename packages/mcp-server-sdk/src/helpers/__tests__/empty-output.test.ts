@@ -72,6 +72,13 @@ describe("withEmptyOutput", () => {
     expect((await callTool(tool)).structuredContent).toEqual({ kept: true });
   });
 
+  it("passes an explicit structuredContent: null through unchanged", async () => {
+    const tool = withEmptyOutput(
+      testTool({ outputSchema: emptyOutputShape, handler: async () => ({ content: [], structuredContent: null }) })
+    );
+    expect((await callTool(tool)).structuredContent).toBeNull();
+  });
+
   it("returns a tool without an outputSchema unchanged", () => {
     const tool = testTool({ handler: async () => createToolResult() });
     expect(withEmptyOutput(tool)).toBe(tool);

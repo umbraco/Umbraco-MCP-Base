@@ -33,7 +33,7 @@ export type EmptyOutputShape = typeof emptyOutputShape;
 
 /**
  * True when `schema` describes an empty object: an empty raw shape (`{}`) or
- * a `z.object({})`.
+ * a `z.object({})`. Internal: not exported from the package barrels.
  */
 export function isEmptyOutputSchema(schema: unknown): boolean {
   if (typeof schema !== "object" || schema === null) return false;
@@ -49,8 +49,13 @@ type MaybeResult = { isError?: boolean; structuredContent?: unknown } | undefine
 /**
  * Sets `structuredContent: {}` on a successful result that has none, for a
  * tool whose `outputSchema` is empty (see `emptyOutputShape`). Error results,
- * results that already carry `structuredContent`, and every other tool pass
- * through unchanged.
+ * results that already carry `structuredContent` (including an explicit
+ * `null`, which the handler chose), and every other tool pass through
+ * unchanged.
+ *
+ * `withStandardDecorators` applies it. A server that composes its own
+ * decorator stack must add it too, or void tools declaring `emptyOutputShape`
+ * fail MCP output validation.
  */
 export function withEmptyOutput<
   Args extends undefined | ZodRawShape,
