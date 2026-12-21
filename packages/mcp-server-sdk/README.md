@@ -297,6 +297,45 @@ throw new ToolValidationError({
 });
 ```
 
+#### Rejecting unknown arguments
+
+By default, an argument key the tool's input schema doesn't declare is dropped
+and the call goes ahead, so a caller that misremembers a key gets a normal
+success. Opt in to reject the call instead. The tool doesn't run, and the caller
+gets an `isError` result with the path of each unknown key (the first 10), such
+as `fields[0].mandatory`. Argument values are never included.
+
+For tools registered on your server:
+
+```typescript
+import { useStrictToolArguments } from '@umbraco-cms/mcp-server-sdk';
+
+useStrictToolArguments(server);
+```
+
+For tools called through an in-process chained connection, which validates on
+its own:
+
+```typescript
+manager.registerServer({
+  transport: 'in-process',
+  name: 'cms',
+  collections,
+  strictToolArguments: true,
+});
+```
+
+With `registerChainedTools` from `@umbraco-cms/mcp-hosted`, set
+`strictToolArguments: true` on `chainedServer`.
+
+Keys accepted through `z.record` or a passthrough object are not unknown. If
+`useInputValidationTelemetry` is installed too, each rejection is recorded as one
+`input_validation_error` span, titled `unrecognized_keys` with no key names.
+
+> **Don't opt in if an input schema renames keys with a transform.** The check
+> compares the arguments sent with the parsed result, so the original keys look
+> unknown and valid calls are rejected.
+
 ### Types
 
 #### `ToolDefinition<InputArgs, OutputArgs, TUser>`

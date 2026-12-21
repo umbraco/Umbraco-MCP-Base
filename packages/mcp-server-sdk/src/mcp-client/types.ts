@@ -156,6 +156,17 @@ export interface McpInProcessServerConfig {
    * ```
    */
   clientFactory?: () => unknown;
+
+  /**
+   * Reject a call that has an argument key the tool's input schema doesn't
+   * declare, at any depth, with an `isError` result naming the keys, instead
+   * of dropping them and running the tool.
+   *
+   * The equivalent of `useStrictToolArguments(server)` for tools called
+   * through this connection, which that helper doesn't reach.
+   * @default false
+   */
+  strictToolArguments?: boolean;
 }
 
 /**

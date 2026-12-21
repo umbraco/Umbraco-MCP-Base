@@ -19,6 +19,13 @@
  * model receives byte-identical, and the registered schema — which
  * `useDraft202012ToolSchemas` reads for `tools/list` — is never touched.
  *
+ * `useStrictToolArguments` (`helpers/strict-tool-arguments.ts`) needs the same
+ * method, to reject a call that parsed but had undeclared keys. Both helpers
+ * share the one wrapper `installInputValidation` puts in place, and each only
+ * switches its own part on. With two separate wrappers, a rejection thrown by
+ * the outer one would never reach the inner one's `catch`, so whether it got a
+ * span would depend on which helper ran first.
+ *
  * Privacy: like `withTelemetry`, nothing here records argument values or
  * error messages. The only detail exported is `umbraco.mcp.error.title`, built
  * from each Zod issue's *path* and *code*. Path segments the schema itself
@@ -32,10 +39,13 @@
  * together with that ListTools override when we migrate to the v2 SDK
  * (@modelcontextprotocol/server): find v2's equivalent input-validation hook,
  * or delete this if v2 surfaces schema rejections to callers some other way.
+ * The strict check runs in the same wrapper, so it needs that hook too: it has
+ * to see both the raw and the parsed arguments before the handler runs, and be
+ * able to refuse the call.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
   normalizeObjectSchema,
   safeParseAsync,
@@ -74,8 +84,30 @@ interface McpServerInternals {
   validateToolInput?: ValidateToolInput;
 }
 
-/** Servers already wrapped, so a second call is a no-op. */
-const instrumentedServers = new WeakSet<object>();
+/**
+ * Compares a call's raw arguments with what its schema parsed them to.
+ *
+ * @returns The error text to reject the call with, or `undefined` to accept it.
+ */
+export type ToolArgumentsCheck = (toolName: string, rawArgs: unknown, parsedArgs: unknown) => string | undefined;
+
+/** What a server's shared wrapper does beyond the SDK's own validation. Read on every call. */
+interface InputValidationState {
+  /** Set by `useInputValidationTelemetry`: record a span for each rejection. */
+  telemetry?: { carried: ReturnType<typeof prepareRequestTelemetryContext> };
+  /** Set by `useStrictToolArguments`: a further check on arguments the schema accepted. */
+  checkArguments?: ToolArgumentsCheck;
+}
+
+/** Servers already wrapped, with the state their wrapper reads. */
+const instrumentedServers = new WeakMap<object, InputValidationState>();
+
+/**
+ * The issues to record for a call rejected for undeclared keys. The parse
+ * itself succeeded, so there are no Zod issues to read. Names no key, because
+ * the caller chose them.
+ */
+export const UNRECOGNIZED_KEYS_ISSUES: readonly unknown[] = [{ path: [], code: "unrecognized_keys" }];
 
 /** A Zod schema's internal definition, read structurally (classic and Mini share it). */
 interface ZodDefLike {
@@ -309,10 +341,86 @@ export async function recordInputValidationRejection(rejection: InputValidationR
 }
 
 /**
+ * Wraps `server.validateToolInput` once, however many helpers ask for it, and
+ * returns the state that wrapper reads. With nothing set on the state, the
+ * wrapper only calls the original.
+ *
+ * Internal to the SDK; not exported from the package.
+ *
+ * @returns `undefined` when the MCP SDK no longer has the method to wrap. The
+ *   guard tests fail loudly on that; at runtime the caller degrades.
+ */
+export function installInputValidation(server: McpServer): InputValidationState | undefined {
+  const installed = instrumentedServers.get(server);
+  if (installed) return installed;
+
+  const internals = server as unknown as McpServerInternals;
+  const original = internals.validateToolInput;
+  if (typeof original !== "function") return undefined;
+
+  const state: InputValidationState = {};
+
+  const recordRejection = async (
+    tool: RegisteredToolLike,
+    toolName: string,
+    parsed: { schema?: unknown; issues: readonly unknown[] } | undefined,
+  ): Promise<void> => {
+    if (!state.telemetry) return;
+    const { carried } = state.telemetry;
+    await recordInputValidationRejection({
+      toolName,
+      annotations: tool.annotations,
+      slices: getToolSlices(toolName),
+      collection: getToolCollection(toolName),
+      schema: parsed?.schema,
+      issues: parsed?.issues,
+      context: carried ? { [TELEMETRY_CONTEXT_KEY]: carried } : undefined,
+    });
+  };
+
+  internals.validateToolInput = async function validateToolInputShared(
+    this: unknown,
+    tool: RegisteredToolLike,
+    args: unknown,
+    toolName: string,
+  ): Promise<unknown> {
+    let parsedArgs: unknown;
+    try {
+      parsedArgs = await original.call(this, tool, args, toolName);
+    } catch (error) {
+      // Only the SDK's own schema rejection (`McpError(InvalidParams, …)`) is
+      // a client-side outcome. Anything else — e.g. a schema transform/refine
+      // that throws — is a server bug and must not be counted as one.
+      // Compared by code, not `instanceof`, so a duplicate SDK copy in the
+      // consumer's node_modules can't silently disable the span.
+      if (state.telemetry && isInvalidParamsError(error)) {
+        await recordRejection(tool, toolName, await issuesFor(tool, args));
+      }
+      // The SDK's own error, untouched: its handler turns it into the same
+      // result text it always has.
+      throw error;
+    }
+
+    const rejection = state.checkArguments?.(toolName, args, parsedArgs);
+    if (rejection !== undefined) {
+      await recordRejection(tool, toolName, { issues: UNRECOGNIZED_KEYS_ISSUES });
+      // Same error type the SDK throws, so its handler builds the same kind of
+      // `isError` result.
+      throw new McpError(ErrorCode.InvalidParams, rejection);
+    }
+    return parsedArgs;
+  };
+  instrumentedServers.set(server, state);
+  return state;
+}
+
+/**
  * Makes `server` emit one `tools/call <tool>` span with
  * `umbraco.mcp.outcome=input_validation_error` whenever the MCP SDK rejects a
  * call's arguments against the tool's input schema — a rejection that happens
  * before any tool decorator runs, and is otherwise invisible to telemetry.
+ * Rejections made by `useStrictToolArguments` are recorded too, in whichever
+ * order the two helpers are called.
  *
  * The error the model receives and the schemas `tools/list` advertises are
  * unchanged. Call it where you call `useDraft202012ToolSchemas(server)`; the
@@ -329,13 +437,8 @@ export function useInputValidationTelemetry(
   server: McpServer,
   requestTelemetry?: RequestTelemetryContext,
 ): void {
-  if (instrumentedServers.has(server)) {
-    return;
-  }
-
-  const internals = server as unknown as McpServerInternals;
-  const original = internals.validateToolInput;
-  if (typeof original !== "function") {
+  const state = installInputValidation(server);
+  if (!state) {
     // The SDK renamed or removed the method; the guard test fails loudly.
     // At runtime, degrade to no telemetry rather than breaking the server.
     console.error(
@@ -343,41 +446,7 @@ export function useInputValidationTelemetry(
     );
     return;
   }
-
-  const carried = prepareRequestTelemetryContext(requestTelemetry);
-
-  internals.validateToolInput = async function validateToolInputWithTelemetry(
-    this: unknown,
-    tool: RegisteredToolLike,
-    args: unknown,
-    toolName: string,
-  ): Promise<unknown> {
-    try {
-      return await original.call(this, tool, args, toolName);
-    } catch (error) {
-      // Only the SDK's own schema rejection (`McpError(InvalidParams, …)`) is
-      // a client-side outcome. Anything else — e.g. a schema transform/refine
-      // that throws — is a server bug and must not be counted as one.
-      // Compared by code, not `instanceof`, so a duplicate SDK copy in the
-      // consumer's node_modules can't silently disable the span.
-      if (isInvalidParamsError(error)) {
-        const parsed = await issuesFor(tool, args);
-        await recordInputValidationRejection({
-          toolName,
-          annotations: tool.annotations,
-          slices: getToolSlices(toolName),
-          collection: getToolCollection(toolName),
-          schema: parsed?.schema,
-          issues: parsed?.issues,
-          context: carried ? { [TELEMETRY_CONTEXT_KEY]: carried } : undefined,
-        });
-      }
-      // The SDK's own error, untouched: its handler turns it into the same
-      // result text it always has.
-      throw error;
-    }
-  };
-  instrumentedServers.add(server);
+  state.telemetry ??= { carried: prepareRequestTelemetryContext(requestTelemetry) };
 }
 
 function isInvalidParamsError(error: unknown): boolean {

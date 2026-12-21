@@ -374,6 +374,48 @@ describe("registerChainedTools", () => {
     expect(count).toBe(2);
   });
 
+  describe("strictToolArguments", () => {
+    /** Registers one chained tool and calls it, through its proxy, with an undeclared key. */
+    async function callWithTypo(options: { strictToolArguments?: boolean }) {
+      const handler = jest
+        .fn<(args: unknown, extra: unknown) => Promise<{ content: Array<{ type: "text"; text: string }> }>>()
+        .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+      const tool: TestTool = { ...createMockTool("get-notification", ["read"], { id: z.string() }), handler };
+      const server = createMockServer();
+      await registerChainedTools({
+        server,
+        env: createMockEnv(),
+        props: createMockProps(),
+        chainedServer: {
+          ...chainedServer,
+          collections: [createMockCollection("notification", [tool])],
+          ...options,
+        },
+        fetchUser: false,
+      });
+      const proxy = (server.registerTool as unknown as jest.Mock).mock.calls[0][2] as (
+        args: Record<string, unknown>,
+        extra: unknown,
+      ) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }>;
+      return { result: await proxy({ id: "n-1", idd: "typo" }, {}), handler };
+    }
+
+    it("reaches the chained connection, which rejects an undeclared key", async () => {
+      const { result, handler } = await callWithTypo({ strictToolArguments: true });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("idd");
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("is off when not set", async () => {
+      const { result, handler } = await callWithTypo({});
+
+      expect(result.isError).toBeFalsy();
+      expect(handler).toHaveBeenCalledWith({ id: "n-1" }, expect.anything());
+    });
+  });
+
   describe("behind a router", () => {
     it("registers nothing, and reads nothing, for a session started through a router host", async () => {
       const server = createMockServer();
