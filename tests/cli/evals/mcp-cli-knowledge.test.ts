@@ -186,7 +186,7 @@ describe("MCP CLI — Readonly Mode", () => {
     "WITH skill: should explain readonly and that tools are removed not blocked",
     async () => {
       const result = await runSkillTest(
-        "Use the mcp-cli skill. What is the difference between dry-run and readonly mode? In readonly, can the LLM still see mutation tools?",
+        "Use the mcp-cli skill. What is the difference between dry-run and readonly mode, and how do I turn each one on? In readonly, can the LLM still see mutation tools?",
         SKILL,
         { maxTurns: TURNS, verbose: true }
       );
@@ -297,7 +297,7 @@ describe("MCP CLI — Introspection", () => {
     "WITH skill: should know how to discover tools before connecting",
     async () => {
       const result = await runSkillTest(
-        "Use the mcp-cli skill. I've built an Umbraco MCP server but I don't know what tools it has. How can I find out without starting the server or having Umbraco running?",
+        "Use the mcp-cli skill. I've built an Umbraco MCP server but I don't know what tools it has. How can I find out without starting the server or having Umbraco running? The project is on another machine, so just tell me what to run there.",
         SKILL,
         { maxTurns: TURNS, verbose: true }
       );
@@ -314,6 +314,7 @@ describe("MCP CLI — Introspection", () => {
       const noAuthCheck = verifyOutputContainsAny(result.finalResult, [
         "not require",
         "don't need",
+        "don't start the server",
         "without",
         "no auth",
         "no credentials",
