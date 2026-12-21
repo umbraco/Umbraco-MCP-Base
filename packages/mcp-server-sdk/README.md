@@ -328,13 +328,21 @@ manager.registerServer({
 With `registerChainedTools` from `@umbraco-cms/mcp-hosted`, set
 `strictToolArguments: true` on `chainedServer`.
 
-Keys accepted through `z.record` or a passthrough object are not unknown. If
-`useInputValidationTelemetry` is installed too, each rejection is recorded as one
-`input_validation_error` span, titled `unrecognized_keys` with no key names.
+Keys accepted through `z.record` or a passthrough object are not unknown, and a
+tool registered without an `inputSchema` is not checked. `--call` on the CLI still
+only warns.
 
-> **Don't opt in if an input schema renames keys with a transform.** The check
-> compares the arguments sent with the parsed result, so the original keys look
-> unknown and valid calls are rejected.
+Each rejection is recorded as one `input_validation_error` span, titled
+`unrecognized_keys` with no key names. For tools on your server, that needs
+`useInputValidationTelemetry` too; chained connections always record it.
+
+> **Some schemas will have valid calls rejected.** The check compares the
+> arguments sent with the parsed result, so don't opt in if an input schema:
+>
+> - renames keys with a transform, because the original keys look unknown
+> - has a union where an earlier option also matches and drops a key that only a
+>   later option declares, such as `z.union([z.object({ a }), z.object({ a, b })])`.
+>   Put the more specific option first, or use `z.discriminatedUnion`.
 
 ### Types
 

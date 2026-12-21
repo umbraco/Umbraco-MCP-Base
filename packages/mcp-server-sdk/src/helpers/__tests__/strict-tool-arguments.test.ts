@@ -86,6 +86,8 @@ describe("useStrictToolArguments", () => {
     expect(result.isError).toBe(true);
     expect(text).toContain(`Input validation error: Invalid arguments for tool ${TOOL_NAME}`);
     expect(text).toContain("not in the input schema: nmae.");
+    // The SDK's own InvalidParams error, as for any other rejected arguments
+    expect(text).toContain("MCP error -32602:");
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -174,6 +176,33 @@ describe("useStrictToolArguments", () => {
     expect(spans[0][TelemetryAttributes.OUTCOME]).toBe("input_validation_error");
     expect(spans[0][TelemetryAttributes.ERROR_TITLE]).toBe("unrecognized_keys");
     expect(JSON.stringify(spans)).not.toMatch(/nmae|mandatory/);
+  });
+
+  // Each package entry point bundles its own copy of these modules, so the two
+  // helpers can come from different copies. Resetting the registry gives a
+  // second copy, whose telemetry adapter is never set.
+  it.each([
+    ["strict first", true],
+    ["telemetry first", false],
+  ])("records one titled span when the helpers come from different entry points: %s", async (_label, strictFirst) => {
+    jest.resetModules();
+    const copy = await import("../strict-tool-arguments.js");
+    expect(copy.useStrictToolArguments).not.toBe(useStrictToolArguments);
+    const otherStrict: Install = (server) => copy.useStrictToolArguments(server);
+
+    const { result } = await call(
+      { name: "a", nmae: "b" },
+      strictFirst ? [otherStrict, telemetry] : [telemetry, otherStrict],
+    );
+
+    expect(result.isError).toBe(true);
+    expect(spans).toHaveLength(1);
+    expect(spans[0][TelemetryAttributes.ERROR_TITLE]).toBe("unrecognized_keys");
+  });
+
+  it("is exported from the main and helpers entry points", async () => {
+    expect((await import("../../index.js")).useStrictToolArguments).toBeDefined();
+    expect((await import("../index.js")).useStrictToolArguments).toBeDefined();
   });
 
   it("emits no span without the telemetry helper, for either kind of rejection", async () => {

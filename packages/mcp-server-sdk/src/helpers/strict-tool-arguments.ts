@@ -21,7 +21,8 @@ const MAX_LISTED_KEYS = 10;
 /**
  * Builds the error text for a call whose arguments had keys the tool's input
  * schema dropped. Used for direct calls and in-process chained calls alike, so
- * both reject the same calls with the same wording. Names key paths only,
+ * both reject the same calls with the same text (the MCP SDK adds its
+ * `MCP error -32602:` prefix to a direct call's). Names key paths only,
  * never argument values.
  *
  * Internal to the SDK; not exported from the package.
@@ -54,9 +55,10 @@ export function describeUnknownArguments(
  * handler never runs.
  *
  * Keys the schema accepts through `z.record` or a passthrough object are not
- * unknown. A schema that renames keys with a transform is a poor fit: the
- * original keys are missing from the parsed arguments, so its valid calls are
- * rejected too. A tool registered without an `inputSchema` is not checked.
+ * unknown. The check looks for keys missing from the parsed arguments, so two
+ * kinds of schema are a poor fit, because their valid calls can be rejected
+ * too: one that renames keys with a transform, and a union where an earlier
+ * option also matches and drops a key only a later option declares. A tool registered without an `inputSchema` is not checked.
  *
  * Works together with `useInputValidationTelemetry`, in either order: each
  * rejection is then recorded as one `input_validation_error` span. Idempotent,

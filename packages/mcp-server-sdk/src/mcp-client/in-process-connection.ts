@@ -105,8 +105,9 @@ export class InProcessConnection implements McpConnection {
     }
 
     // Validate like McpServer does for a directly registered tool: apply
-    // defaults and strip unknown keys (or reject them, when opted in), so a defaulted field the advertised
-    // schema marks optional still reaches the handler with its default.
+    // defaults and strip unknown keys (or reject them, when opted in), so a
+    // defaulted field the advertised schema marks optional still reaches the
+    // handler with its default.
     const rawSchema = inputSchemaOf(match.tool);
     let parsedArgs: unknown = args;
     if (rawSchema) {

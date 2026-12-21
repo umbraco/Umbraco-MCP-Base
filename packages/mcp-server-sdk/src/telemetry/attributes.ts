@@ -73,7 +73,8 @@ export const TelemetryAttributes = {
   /**
    * Problem `title` (or the error class name) of a failed call, truncated to
    * 100 characters. For `input_validation_error`, the Zod issues as
-   * `path: code` (caller-chosen path segments written as `*`, never values).
+   * `path: code` (caller-chosen path segments written as `*`, never values),
+   * or just `unrecognized_keys` for a call rejected for undeclared keys.
    * High-cardinality: for trace search only, never a span-metrics dimension.
    */
   ERROR_TITLE: "umbraco.mcp.error.title",
@@ -139,7 +140,7 @@ export const TOOLS_CALL_METHOD = "tools/call";
  * | `api_error`        | `UmbracoApiError` with a 5xx, 401 or 403 status or no status, or an error carrying `response.data` — the API answered, unhappily. 401/403 stay here deliberately: auth and permission problems are for operators to see |
  * | `handler_error`    | Any other `Error` — network failure or a bug in the tool |
  * | `confirmation_timeout` | `ConfirmationTimeoutError` — a confirmation prompt went unanswered, so nothing was changed. Not a fault, so it should not count as a system error |
- * | `input_validation_error` | The MCP SDK rejected the call's arguments against the tool's `inputSchema` before the handler ran (see `useInputValidationTelemetry`). The caller sent arguments the schema doesn't allow, so — like `confirmation_timeout` — it is a client-side outcome and should not count as a system error |
+ * | `input_validation_error` | The MCP SDK rejected the call's arguments against the tool's `inputSchema` before the handler ran (see `useInputValidationTelemetry`), or `useStrictToolArguments` rejected keys the schema doesn't declare. The caller sent arguments the schema doesn't allow, so — like `confirmation_timeout` — it is a client-side outcome and should not count as a system error |
  * | `unknown_error`    | A non-`Error` value was thrown |
  *
  * Kept to a small closed set on purpose: this is the highest-value dimension
