@@ -297,7 +297,7 @@ describe("MCP CLI — Introspection", () => {
     "WITH skill: should know how to discover tools before connecting",
     async () => {
       const result = await runSkillTest(
-        "Use the mcp-cli skill. I've built an Umbraco MCP server but I don't know what tools it has. How can I find out without starting the server or having Umbraco running? The project is on another machine, so just tell me what to run there.",
+        "Use the mcp-cli skill. I've built an Umbraco MCP server but I don't know what tools it has. How can I find out without starting the server or having Umbraco running? The project is on another machine, so just tell me what to run there. End with one line, 'Needs credentials: yes' or 'Needs credentials: no'.",
         SKILL,
         { maxTurns: TURNS, verbose: true }
       );
@@ -311,14 +311,9 @@ describe("MCP CLI — Introspection", () => {
         "--call",
       ]);
 
-      const noAuthCheck = verifyOutputContainsAny(result.finalResult, [
-        "not require",
-        "don't need",
-        "don't start the server",
-        "without",
-        "no auth",
-        "no credentials",
-        "not needed",
+      // Ask for a fixed line instead of guessing at phrasings; drop markdown emphasis.
+      const noAuthCheck = verifyOutputContains(result.finalResult.replace(/[*`]/g, ""), [
+        "needs credentials: no",
       ]);
 
       if (!check.passed || !noAuthCheck.passed) logTestResult(result, "WITH skill: introspection");
