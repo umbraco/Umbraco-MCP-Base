@@ -26,6 +26,11 @@
  *   rerun-failed  rerun the gate's failing files on smoke AND baseline
  *   hosted     deploy mcp-smoke-dev-cms / mcp-smoke-editor-cms Workers
  *              (Cloud site routing) to the logged-in wrangler account
+ *   chained-host  build an MCP that proxies the Editor MCP (which chains
+ *              mcp-dev in-process) and deploy it in place of the editor Worker;
+ *              check it with chained-check.mjs. Options:
+ *              --consent-selection on|off (default off), --modes <csv>
+ *              (UMBRACO_TOOL_MODES, default "host,content")
  *   hosted-teardown  delete those Workers and their KV namespaces
  *   all        pack → consumers → scaffold → umbraco
  *
@@ -40,9 +45,11 @@
  *                    this repo's .env); SMOKE_SQLITE=1 forces SQLite
  *   SMOKE_{DEV,EDITOR}_{HTTPS,HTTP}_PORT  side-port overrides
  *   SMOKE_CLOUD_SITE default mcp-test-v18.euwest01
+ *   CHAINED_EDITOR_TARBALL  Editor tarball for chained-host, instead of
+ *                    packing the smoke editor-cms worktree
  */
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -512,6 +519,75 @@ function hosted() {
   console.log(`\nThen, per Worker: node scripts/smoke/hosted-check.mjs <mcp-url> --call <tool> '{}' ...`);
 }
 
+// ---------------------------------------------------------------------------
+// Chained host (Umbraco-CMS-MCP-Editor#485): an MCP on this repo's packages
+// that proxies the Editor MCP, which chains mcp-dev in-process. It's deployed
+// under the editor Worker's name, with its KV and cookie key, so the Cloud
+// test site's allowed callback works. Run it after the editor's hosted
+// checks: it replaces that Worker.
+
+function chainedHost() {
+  const dest = join(root, "chained-host");
+  rmSync(dest, { recursive: true, force: true });
+  cpSync(join(here, "chained-host"), dest, { recursive: true });
+
+  let editorTgz = process.env.CHAINED_EDITOR_TARBALL;
+  if (!editorTgz) {
+    const editorPkg = readJson(join(dirs.editor, "package.json"));
+    if (!editorPkg.exports?.["./collections"]) {
+      throw new Error(`${dirs.editor} has no "./collections" export, which the chained host imports (Umbraco-CMS-MCP-Editor#485). Set CHAINED_EDITOR_TARBALL to an Editor build that has it.`);
+    }
+    for (const f of readdirSync(dirs.tarballs)) if (f.startsWith("umbraco-cms-mcp-editor-")) rmSync(join(dirs.tarballs, f));
+    sh(`npm pack --pack-destination ${dirs.tarballs} --ignore-scripts`, dirs.editor);
+    editorTgz = join(dirs.tarballs, readdirSync(dirs.tarballs).find((f) => f.startsWith(`umbraco-cms-mcp-editor-${editorPkg.version}`)));
+  }
+  const devTgzName = readdirSync(dirs.tarballs).find((f) => f.startsWith("umbraco-cms-mcp-dev-"));
+  if (!devTgzName) throw new Error(`no mcp-dev tarball in ${dirs.tarballs} — run the consumers stage`);
+
+  // installTarballs only rewrites dependencies that are already listed.
+  const pj = join(dest, "package.json");
+  const json = readJson(pj);
+  for (const dep of ["@umbraco-cms/mcp-server-sdk", "@umbraco-cms/mcp-hosted", "@umbraco-cms/mcp-dev", "@umbraco-cms/mcp-editor"]) {
+    json.dependencies[dep] = "*";
+  }
+  writeJson(pj, json);
+  installTarballs(dest, {
+    "@umbraco-cms/mcp-dev": `file:${join(dirs.tarballs, devTgzName)}`,
+    "@umbraco-cms/mcp-editor": `file:${editorTgz}`,
+  });
+  const editorCollections = readFileSync(join(dest, "node_modules/@umbraco-cms/mcp-editor/dist/collections.js"), "utf8");
+  if (!editorCollections.includes("registerCmsChainedServer")) {
+    throw new Error(`the Editor build doesn't export registerCmsChainedServer from ./collections (Umbraco-CMS-MCP-Editor#485)`);
+  }
+  sh(`npm run typecheck`, dest);
+
+  const consent = opt("consent-selection", "off") === "on";
+  const modes = opt("modes", "host,content");
+  const name = "mcp-smoke-editor-cms";
+  const kvId = ensureKv(`${name}-oauth`, dest);
+  const toml = readFileSync(join(dest, "wrangler.toml"), "utf8")
+    .replace(/^name = ".*"$/m, `name = "${name}"`)
+    .replace(/(\[\[kv_namespaces\]\][^[]*?id = )"[^"]*"/s, `$1"${kvId}"`)
+    .replace(/^__CONSENT_SELECTION__ = ".*"$/m, `__CONSENT_SELECTION__ = "${consent}"`)
+    .replace(/^UMBRACO_TOOL_MODES = ".*"$/m, `UMBRACO_TOOL_MODES = "${modes}"`);
+  writeFileSync(join(dest, "wrangler.smoke.toml"), toml);
+  const out = wrangler(`deploy -c wrangler.smoke.toml`, dest, { quiet: true });
+  process.stdout.write(out.split("\n").filter((l) => /Uploaded|Deployed|https:\/\/|Current Version/.test(l)).join("\n") + "\n");
+  const keyFile = join(homedir(), "Projects/mcp-smoke/.cookie-keys.json");
+  const keys = existsSync(keyFile) ? readJson(keyFile) : {};
+  keys[name] ??= execSync("openssl rand -hex 32", { encoding: "utf8" }).trim();
+  writeJson(keyFile, keys);
+  execSync(`npx wrangler secret put COOKIE_ENCRYPTION_KEY -c wrangler.smoke.toml`, { cwd: dest, input: keys[name], stdio: ["pipe", "ignore", "inherit"] });
+
+  const origin = out.match(/https:\/\/[^\s]+\.workers\.dev/)?.[0] ?? `https://${name}.<subdomain>.workers.dev`;
+  const site = process.env.SMOKE_CLOUD_SITE ?? "mcp-test-v18.euwest01";
+  console.log(`\nchained-host OK (consent tool selection ${consent ? "on" : "off"}, UMBRACO_TOOL_MODES="${modes}"):`);
+  console.log(`  ${origin}/at/${site}/mcp`);
+  console.log(`\nSign in, then check (see README "Chained host"):`);
+  console.log(`  node scripts/smoke/hosted-check.mjs ${origin}/at/${site}/mcp --save chained --call host-ping '{}'`);
+  console.log(`  node scripts/smoke/chained-check.mjs chained --host-dir ${dest} --editor-modes content --writes`);
+}
+
 function hostedTeardown() {
   for (const w of WORKERS) {
     wrangler(`delete ${w.name} --force`, w.dir(), { allowFail: true });
@@ -534,6 +610,7 @@ const stages = {
   baseline,
   "rerun-failed": rerunFailed,
   hosted,
+  "chained-host": chainedHost,
   "hosted-teardown": hostedTeardown,
   all: () => (pack(), consumers(), scaffold(), umbraco()),
 };

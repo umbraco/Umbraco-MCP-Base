@@ -87,6 +87,7 @@ Requires SQL Server + .NET 10, local checkouts of `umbraco-mcp-dev-cms` and `umb
 | `npm run smoke -- <stage> --version <x.y.z-beta.N>` | This repo's packages, installed from `npm pack` tarballs into dev-cms, editor-cms (chained to the upgraded dev-cms) and a fresh scaffold: packaging, builds, each consumer's own unit/integration + hosted e2e suites, side-by-side reruns on the previous SDK |
 | `npm run smoke:stdio -- <server-dir> --call <tool> '{}'` | One stdio server: stdout is pure JSON-RPC, schemas, `structuredContent` validates against `outputSchema` |
 | `npm run smoke:hosted -- <mcp-url> --call <tool> '{}'` | A deployed Worker as a real MCP client: discovery, DCR, S256-only PKCE, token/refresh/replay, MCP calls, session binding |
+| `npm run smoke -- chained-host` + `node scripts/smoke/chained-check.mjs` | A host that proxies the Editor MCP (which chains mcp-dev in-process), deployed on Cloud: proxied tools listed by name for env modes, consent selection and read-only; proxied read; confirmation prompts on proxied writes (decline, accept, no elicitation) with page-state checks |
 
 Walkthrough: [`scripts/smoke/README.md`](scripts/smoke/README.md).
 

@@ -147,6 +147,53 @@ To check re-auth when the Umbraco session is gone, delete that sign-in's `umbrac
 
 Tokens are kept in `~/Projects/mcp-smoke/.hosted-state/` (mode 600) and are never printed. Delete the Workers and their KV with `npm run smoke -- hosted-teardown`.
 
+## 6. Chained host on Umbraco Cloud
+
+This checks the setup a partner builds on `@umbraco-cms/mcp-hosted` (Umbraco-CMS-MCP-Editor#485): a new MCP that proxies the Editor MCP, which chains mcp-dev in-process.
+
+```
+client → chained host (own tool host-ping)
+       → Editor MCP, proxied (registerChainedTools, tools named editor--*)
+       → mcp-dev, in-process "cms" (registerCmsChainedServer) → Umbraco
+```
+
+The host is in `chained-host/`. It's built from this run's tarballs (SDK, hosted, mcp-dev) and the smoke editor-cms build. The stage deploys it **in place of the editor Worker** (same name, KV and cookie key), so the Cloud test site's allowed callback works. Run it after the editor's hosted checks.
+
+The Editor must export `registerCmsChainedServer` from `./collections`. Until editor-cms `dev` has it, point `CHAINED_EDITOR_TARBALL` at an Editor build that does.
+
+Run three sign-ins. Each one deploys the host, signs in with `hosted-check.mjs --save`, then runs `chained-check.mjs` on that sign-in:
+
+```bash
+H=~/Projects/mcp-smoke/$V-smoke.1/chained-host
+URL=https://mcp-smoke-editor-cms.<subdomain>.workers.dev/at/mcp-test-v18.euwest01/mcp
+
+# 1. Modes from the env only (UMBRACO_TOOL_MODES="host,content"), consent tool selection off.
+npm run smoke -- chained-host --version $V
+npm run smoke:hosted -- $URL --save chained --call host-ping '{}'     # nothing to tick
+node scripts/smoke/chained-check.mjs chained --host-dir $H --editor-modes content --writes
+
+# 2. Consent tool selection on. Tick Host and Umbraco Editor → Content Management → Content only.
+npm run smoke -- chained-host --version $V --consent-selection on
+npm run smoke:hosted -- $URL --save chained2 --call host-ping '{}'
+node scripts/smoke/chained-check.mjs chained2 --host-dir $H --editor-modes content --editor-collections content --writes
+
+# 3. Same deployment. Untick every mode and tick only Read-only mode.
+npm run smoke:hosted -- $URL --save chained3 --call host-ping '{}'
+node scripts/smoke/chained-check.mjs chained3 --host-dir $H --editor-modes content --readonly
+```
+
+`chained-check` computes the expected proxied tools from the Editor package installed in the host, and compares the live list **by name**. It then checks a proxied read. With `--writes`, it creates two pages named `smoke-chained-<time> …` at the content root and deletes them through the proxied tools, checking the page's state each time:
+
+| Client | Expected |
+|---|---|
+| declines the confirmation | the prompt reaches the client, and the page stays |
+| accepts the confirmation | the prompt reaches the client, and the page goes to the recycle bin |
+| doesn't support elicitation | no prompt, and the page goes to the recycle bin (the host's own approval step is the consent) |
+
+Pass `--umbraco-version <x.y.z>` (the Cloud site's version) when the modes include version-gated tools. Empty the test site's recycle bin from time to time.
+
+On 1.3.0, sign-in 1 lists 0 Editor tools, and the decline and accept checks fail with `No connection established for request ID: in-process` (fixed in #581).
+
 ## Recording the result
 
 Paste the gate summary, the stdio and hosted check results, and anything that only fails on one side into the release PR. List the changes consumers need for the bump; those become follow-up PRs on the consumers.
