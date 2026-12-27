@@ -15,13 +15,22 @@
  * Request-scoped values (Umbraco version, telemetry) reach the chained
  * handler's `extra` from the caller's explicit `context` when given, else
  * from the active `runWithRequestContext` store. Only those two namespaced
- * keys are copied — never the caller's abort signal or request id.
+ * keys are copied — never the caller's abort signal, session or auth info.
+ *
+ * The caller's request id, `sendRequest` and `sendNotification` are passed
+ * through when the caller is a tool call (a proxy handler forwards its own
+ * `extra`), so an elicitation from the chained handler — `requestApproval`,
+ * `confirmAction` — is sent as part of the outer request and reaches the
+ * real client. Without them the prompt carries `relatedRequestId:
+ * "in-process"`, which no transport knows, and the call fails.
  *
  * A chained server with its own `clientFactory` runs its handler inside a
  * nested `runWithRequestContext` whose `apiClientProvider` is that factory;
  * otherwise the handler inherits the caller's store (and so its client).
  */
 
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { AnyToolDefinition } from "../types/tool-definition.js";
 import type { CollectionConfiguration } from "../types/collection-configuration.js";
 import { DEFAULT_COLLECTION_CONFIG } from "../types/collection-configuration.js";
@@ -150,6 +159,7 @@ export class InProcessConnection implements McpConnection {
       requestId: "in-process",
       sendNotification: async () => {},
       sendRequest: async <U>() => ({}) as U,
+      ...pickCallerRequestScope(context),
     };
 
     const run = async (sessionValues: object) =>
@@ -234,6 +244,27 @@ export class InProcessConnection implements McpConnection {
       readOnly: this.filterConfig?.readOnly ?? false,
     };
   }
+}
+
+type CallerRequestScope = Partial<
+  Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "requestId" | "sendRequest" | "sendNotification">
+>;
+
+/**
+ * The caller's request id and its request/notification senders, when the
+ * caller is a tool call. Each is taken only when it has the right type, so a
+ * plain context object (or none) leaves the in-process defaults in place.
+ */
+function pickCallerRequestScope(context: unknown): CallerRequestScope {
+  if (typeof context !== "object" || context === null) return {};
+  const { requestId, sendRequest, sendNotification } = context as Record<string, unknown>;
+  const scope: CallerRequestScope = {};
+  if (typeof requestId === "string" || typeof requestId === "number") scope.requestId = requestId;
+  if (typeof sendRequest === "function") scope.sendRequest = sendRequest as CallerRequestScope["sendRequest"];
+  if (typeof sendNotification === "function") {
+    scope.sendNotification = sendNotification as CallerRequestScope["sendNotification"];
+  }
+  return scope;
 }
 
 /** A tool's input schema, honouring the deprecated `schema` alias. */

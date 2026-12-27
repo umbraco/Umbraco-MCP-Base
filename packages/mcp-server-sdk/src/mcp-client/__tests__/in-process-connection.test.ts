@@ -502,7 +502,7 @@ describe("InProcessConnection request-scoped context", () => {
     ).resolves.toBeDefined();
   });
 
-  it("carries version and telemetry from an explicit context, and nothing else", async () => {
+  it("carries version, telemetry and the caller's request scope from an explicit context, and nothing else", async () => {
     const seen: unknown[] = [];
     const connection = new InProcessConnection({
       transport: "in-process",
@@ -524,9 +524,43 @@ describe("InProcessConnection request-scoped context", () => {
     expect(extra[UMBRACO_VERSION_CONTEXT_KEY]).toBe("17.6.1");
     expect(extra[TELEMETRY_CONTEXT_KEY]).toEqual(telemetry);
     expect(extra.signal).not.toBe(callerSignal);
-    expect(extra.requestId).toBe("in-process");
+    expect(extra.requestId).toBe("outer-request");
     expect(extra).not.toHaveProperty("sessionId");
     expect(extra).not.toHaveProperty("authInfo");
+  });
+
+  it("passes the caller's sendRequest and sendNotification through, so elicitation reaches the client (#485)", async () => {
+    const seen: unknown[] = [];
+    const connection = new InProcessConnection({
+      transport: "in-process",
+      name: "test",
+      collections: [createVersionedCollection(seen)],
+    });
+    const sendRequest = jest.fn(async () => ({ action: "accept" }));
+    const sendNotification = jest.fn(async () => {});
+
+    await connection.callTool("report", {}, { requestId: 42, sendRequest, sendNotification });
+
+    const extra = seen[0] as Record<string, unknown>;
+    expect(extra.requestId).toBe(42);
+    expect(extra.sendRequest).toBe(sendRequest);
+    expect(extra.sendNotification).toBe(sendNotification);
+  });
+
+  it("keeps the in-process request id and stubs when the context has no usable request scope", async () => {
+    const seen: unknown[] = [];
+    const connection = new InProcessConnection({
+      transport: "in-process",
+      name: "test",
+      collections: [createVersionedCollection(seen)],
+    });
+
+    await connection.callTool("report", {}, { requestId: { not: "an id" }, sendRequest: "not a function" });
+
+    const extra = seen[0] as Record<string, unknown>;
+    expect(extra.requestId).toBe("in-process");
+    expect(typeof extra.sendRequest).toBe("function");
+    await expect((extra.sendRequest as () => Promise<unknown>)()).resolves.toEqual({});
   });
 
   it("falls back to the active request context store when no context is passed", async () => {
