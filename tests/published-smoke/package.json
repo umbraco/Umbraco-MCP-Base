@@ -1,0 +1,17 @@
+{
+  "name": "umbraco-mcp-published-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Smoke test for the published Umbraco MCP npm packages: npx, start, list tools, one read-only probe.",
+  "scripts": {
+    "smoke": "node src/run.mjs",
+    "test": "node --test src/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "semver": "^7.7.2"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  }
+}

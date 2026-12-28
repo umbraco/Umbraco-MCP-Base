@@ -19,9 +19,12 @@ const mockFs = createMockFs(loadScaffoldedFixture(PROJECT_DIR, PROJECT_NAME));
 jest.unstable_mockModule("node:fs", () => mockFs.module);
 
 const mockExecSync = jest.fn();
+// suggest-modes runs `claude` through execFileSync; route it to the same mock
+// so each test's "claude not found" stub covers both.
 jest.unstable_mockModule("node:child_process", () => ({
   execSync: mockExecSync,
-  default: { execSync: mockExecSync },
+  execFileSync: mockExecSync,
+  default: { execSync: mockExecSync, execFileSync: mockExecSync },
 }));
 
 // Mock prompts
@@ -56,7 +59,6 @@ jest.unstable_mockModule("../check-api-user.js", () => ({
 const { runDiscover } = await import("../index.js");
 
 let consoleLogSpy: ReturnType<typeof jest.spyOn>;
-let processExitSpy: ReturnType<typeof jest.spyOn>;
 let originalFetch: typeof globalThis.fetch;
 
 // Sample swagger spec
@@ -125,7 +127,7 @@ beforeEach(() => {
   originalFetch = globalThis.fetch;
   consoleLogSpy = jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  processExitSpy = jest
+  jest
     .spyOn(process, "exit")
     .mockImplementation((code?: number | string | null | undefined) => {
       throw new Error(`process.exit(${code})`);

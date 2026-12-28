@@ -1,10 +1,13 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from "@jest/globals";
+import { fakeServer } from "../../helpers/__tests__/tool-harness.js";
 import { setServerRef, clearServerRef } from "../../helpers/server-ref.js";
 import {
   ConfirmationTimeoutError,
   ElicitationUnsupportedError,
   requestApproval,
 } from "../request-approval.js";
+
+// A fake with just the Server methods requestApproval reaches for
 
 describe("widgets/requestApproval", () => {
   const mockElicitInput = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -24,11 +27,11 @@ describe("widgets/requestApproval", () => {
 
   describe("with elicitation.form capability (Claude Code et al.)", () => {
     beforeEach(() => {
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         request: mockRequest,
         getClientCapabilities: () => ({ elicitation: { form: true } }),
-      } as any);
+      }));
     });
 
     it("returns true on accept", async () => {
@@ -70,11 +73,11 @@ describe("widgets/requestApproval", () => {
 
   describe("with base elicitation but no .form sub-capability (ChatGPT, Claude.ai web)", () => {
     beforeEach(() => {
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         request: mockRequest,
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
     });
 
     it("uses raw elicitation/create instead of elicitInput", async () => {
@@ -96,11 +99,11 @@ describe("widgets/requestApproval", () => {
 
   describe("with no elicitation capability advertised", () => {
     beforeEach(() => {
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         request: mockRequest,
         getClientCapabilities: () => ({}),
-      } as any);
+      }));
     });
 
     it("auto-accepts (returns true) by default — GUI host consent is host-native", async () => {
@@ -120,7 +123,7 @@ describe("widgets/requestApproval", () => {
 
   describe("with a test-mock server (no getClientCapabilities)", () => {
     beforeEach(() => {
-      setServerRef({ elicitInput: mockElicitInput } as any);
+      setServerRef(fakeServer({ elicitInput: mockElicitInput }));
     });
 
     it("falls back to the form path so existing tests don't need cap setup", async () => {
@@ -132,11 +135,11 @@ describe("widgets/requestApproval", () => {
 
   describe("UMBRACO_AUTO_CONFIRM environment override", () => {
     beforeEach(() => {
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         request: mockRequest,
         getClientCapabilities: () => ({}),
-      } as any);
+      }));
     });
 
     it("returns true immediately without contacting the host when set to 'true'", async () => {
@@ -165,11 +168,11 @@ describe("widgets/requestApproval", () => {
     ])("throws ConfirmationTimeoutError on the %s path", async (_kind, caps) => {
       mockElicitInput.mockRejectedValue(timeout);
       mockRequest.mockRejectedValue(timeout);
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         request: mockRequest,
         getClientCapabilities: () => caps,
-      } as any);
+      }));
 
       await expect(requestApproval(undefined, "Proceed?")).rejects.toBeInstanceOf(
         ConfirmationTimeoutError,
@@ -179,10 +182,10 @@ describe("widgets/requestApproval", () => {
     it("lets other error codes propagate untouched", async () => {
       const other = { code: -32603, message: "Internal error" };
       mockElicitInput.mockRejectedValue(other);
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: mockElicitInput,
         getClientCapabilities: () => ({ elicitation: { form: true } }),
-      } as any);
+      }));
 
       await expect(requestApproval(undefined, "Proceed?")).rejects.toBe(other);
     });

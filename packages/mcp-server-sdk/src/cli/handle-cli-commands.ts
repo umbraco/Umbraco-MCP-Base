@@ -27,12 +27,15 @@
  */
 
 import { z, ZodType } from "zod";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { getParseErrorMessage } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import type { ToolCollectionExport } from "../types/tool-collection.js";
 import type { GetServerConfigResult, UmbracoServerConfig } from "../config/config.js";
 import type { CollectionConfiguration } from "../types/collection-configuration.js";
 import { toolToJsonSchema, toolToSummary, formatToolTable } from "./introspection.js";
 import { generateContextFile } from "./context-generator.js";
+import { findStrippedArgKeys } from "./stripped-arg-keys.js";
 import { shouldIncludeTool } from "../tool-filtering/tool-filter.js";
 import { UMBRACO_VERSION_CONTEXT_KEY } from "../umbraco-version/request-context.js";
 
@@ -89,10 +92,10 @@ async function exitAfterFlush(code: number): Promise<never> {
  * require a valid user object.
  */
 function getToolsForCli(
-  col: ToolCollectionExport<any>,
+  col: ToolCollectionExport,
   user?: unknown,
   umbracoVersion?: string,
-): ReturnType<ToolCollectionExport<any>["tools"]> {
+): ReturnType<ToolCollectionExport["tools"]> {
   try {
     return col.tools(user, { umbracoVersion });
   } catch {
@@ -101,7 +104,7 @@ function getToolsForCli(
 }
 
 export async function handleCliCommands(
-  collections: ToolCollectionExport<any>[],
+  collections: ToolCollectionExport[],
   options: HandleCliCommandsOptions,
 ): Promise<void> {
   const { cliFlags, serverName, serverVersion, user, filterConfig, serverConfig, umbracoVersion } = options;
@@ -234,15 +237,15 @@ export async function handleCliCommands(
             const { readFileSync } = await import("node:fs");
             const raw = readFileSync(cliFlags.callToolArgsFile, "utf-8");
             fileContents = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-          } catch (error: any) {
-            console.error(`Could not read --call-args-file '${cliFlags.callToolArgsFile}': ${error.message}`);
+          } catch (error) {
+            console.error(`Could not read --call-args-file '${cliFlags.callToolArgsFile}': ${errorMessage(error)}`);
             await exitAfterFlush(1);
             return; // unreachable but satisfies TS
           }
           try {
             args = JSON.parse(fileContents);
-          } catch (error: any) {
-            console.error(`Invalid JSON in --call-args-file '${cliFlags.callToolArgsFile}': ${error.message}`);
+          } catch (error) {
+            console.error(`Invalid JSON in --call-args-file '${cliFlags.callToolArgsFile}': ${errorMessage(error)}`);
             await exitAfterFlush(1);
             return; // unreachable but satisfies TS
           }
@@ -265,8 +268,8 @@ export async function handleCliCommands(
           let parsed: Awaited<ReturnType<typeof schema.safeParseAsync>>;
           try {
             parsed = await schema.safeParseAsync(args);
-          } catch (error: any) {
-            console.error(`Tool '${toolName}' failed: ${error.message}`);
+          } catch (error) {
+            console.error(`Tool '${toolName}' failed: ${errorMessage(error)}`);
             await exitAfterFlush(1);
             return; // unreachable but satisfies TS
           }
@@ -276,6 +279,17 @@ export async function handleCliCommands(
             await exitAfterFlush(1);
             return; // unreachable but satisfies TS
           }
+          // The parse strips keys the schema doesn't declare, so a misspelled
+          // argument would otherwise vanish without a word. Warn, don't fail:
+          // the MCP path accepts the same call, unless the server opted in to
+          // `useStrictToolArguments`, which --call doesn't look at.
+          const strippedKeys = findStrippedArgKeys(args, parsed.data);
+          if (strippedKeys.length > 0) {
+            console.error(
+              `Warning: ignoring argument(s) not in the input schema for tool ${toolName}: ${strippedKeys.join(", ")}. ` +
+              `Use --describe-tool ${toolName} to see the accepted arguments.`,
+            );
+          }
           args = parsed.data as Record<string, unknown>;
         }
 
@@ -283,12 +297,12 @@ export async function handleCliCommands(
         const extra = {
           signal: new AbortController().signal,
           ...(umbracoVersion ? { [UMBRACO_VERSION_CONTEXT_KEY]: umbracoVersion } : {}),
-        } as any;
-        let result: any;
+        } as RequestHandlerExtra<ServerRequest, ServerNotification>;
+        let result: CallToolResult;
         try {
-          result = await Promise.resolve(tool.handler(args as any, extra));
-        } catch (error: any) {
-          console.error(`Tool '${toolName}' failed: ${error.message}`);
+          result = await Promise.resolve(tool.handler(args, extra));
+        } catch (error) {
+          console.error(`Tool '${toolName}' failed: ${errorMessage(error)}`);
           await exitAfterFlush(1);
           return; // unreachable but satisfies TS
         }
@@ -317,4 +331,8 @@ export async function handleCliCommands(
     );
     await exitAfterFlush(1);
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

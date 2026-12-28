@@ -120,7 +120,7 @@ export function pickFields<T extends Record<string, unknown>>(
   const result: Partial<T> = {};
   for (const field of fields) {
     if (field in data) {
-      (result as any)[field] = data[field];
+      (result as Record<string, unknown>)[field] = data[field];
     }
   }
   return result;
@@ -143,7 +143,7 @@ export function omitFields<T extends Record<string, unknown>>(
 ): Partial<T> {
   const result: Partial<T> = { ...data };
   for (const field of fields) {
-    delete (result as any)[field];
+    delete (result as Record<string, unknown>)[field];
   }
   return result;
 }

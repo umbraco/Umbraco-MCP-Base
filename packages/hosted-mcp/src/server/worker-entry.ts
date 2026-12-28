@@ -14,6 +14,7 @@
  * - Helper to wire everything together
  */
 
+import { sanitizeForLog } from "../util/log-sanitize.js";
 import type {
   ToolCollectionExport,
   ToolModeDefinition,
@@ -26,6 +27,8 @@ import type {
 import type { AuthProps, UmbracoAuthHandlerOptions } from "../types/auth.js";
 import { createSiteRouter } from "../site-routing/site-router.js";
 import { rewriteResourceMetadataForTenant } from "./resource-metadata.js";
+import { dropOwnOriginResource } from "../auth/own-resource.js";
+import { guardRegistration } from "../tenant-oauth/registration-guard.js";
 import {
   matchTenantOAuthPath,
   dispatchTenantOAuth,
@@ -34,6 +37,7 @@ import {
   createAuthorizeHandler,
   createCallbackHandler,
   UpstreamAuthorizationError,
+  SignInCallbackError,
   createLogoutCallbackHandler,
 } from "../auth/umbraco-handler.js";
 import type { ConsentModeOption, ConsentToolConfig } from "../auth/consent.js";
@@ -48,6 +52,7 @@ import {
   type SiteResolver,
 } from "./create-server.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { loginStoreEnvForRequest, RouterLoginStoreUnboundError } from "../auth/login-store.js";
 
 /**
  * Configuration for a chained MCP server's consent screen integration.
@@ -375,6 +380,20 @@ export function createWorkerExport(
         url = new URL(request.url);
       }
 
+      // Requests on a router host use the router's login store for
+      // everything below: tenant OAuth, OAuthProvider's token checks and
+      // helpers, and sign-in (see `auth/login-store.ts`).
+      try {
+        env = loginStoreEnvForRequest(request, env);
+      } catch (error) {
+        if (!(error instanceof RouterLoginStoreUnboundError)) throw error;
+        console.error(`[mcp-hosted] ${error.message}`);
+        return new Response(
+          JSON.stringify({ error: "server_error", error_description: "Login store not configured" }),
+          { status: 500, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
       const pathname = url.pathname;
 
       // URL-based site routing has an optional runtime gate
@@ -459,6 +478,13 @@ export function createWorkerExport(
         }
       }
 
+      // Root dynamic client registration (single-site and static multi-site;
+      // under site routing it is refused above and handled per tenant).
+      if (pathname === "/register") {
+        const refused = await guardRegistration(request);
+        if (refused) return refused;
+      }
+
       if (pathname === "/") {
         const hasAuth = request.headers.has("Authorization");
         const acceptsSSE = request.headers.get("Accept")?.includes("text/event-stream");
@@ -481,6 +507,12 @@ export function createWorkerExport(
         // MCP request: rewrite / → /mcp so OAuthProvider routes it correctly
         url.pathname = "/mcp";
         return fetchOAuth(new Request(url.toString(), request), env, ctx);
+      }
+
+      // Outside site routing a token takes its audience from the grant
+      // (see own-resource.ts).
+      if (!useSiteRouter && pathname === "/token") {
+        request = await dropOwnOriginResource(request);
       }
 
       // All other paths pass through to OAuthProvider unchanged
@@ -718,7 +750,7 @@ async function handleAuthorize(
   try {
     const authRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request);
     const authorizeHandler = createAuthorizeHandler(env, authOptions);
-    return authorizeHandler(request, authRequest);
+    return await authorizeHandler(request, authRequest);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Authorization request failed";
@@ -756,8 +788,9 @@ async function handleCallback(
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request: result.authRequest,
       userId: result.props.userId,
-      // Grant metadata is stored unencrypted; the user's name and email stay
-      // in props, which the provider encrypts.
+      // Grant metadata is stored unencrypted, so keep it empty. Props carry
+      // no personal data either: they are sent on as a request header that
+      // workerd may log in full (#506).
       metadata: {},
       scope: result.authRequest.scope,
       props: result.props,
@@ -781,12 +814,25 @@ async function handleCallback(
       headers.set("Content-Type", "text/html; charset=utf-8");
       headers.set("X-Frame-Options", "DENY");
       headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+      headers.set("Cache-Control", "no-store");
       return new Response(SIGN_IN_LINK_REJECTED_HTML, { status: 403, headers });
     }
 
-    const message =
-      error instanceof Error ? error.message : "Authentication failed";
+    // Only fixed messages reach the browser. Anything unexpected (a failed
+    // upstream call, a storage error) can name internal hosts, so it is
+    // logged and reported generically.
+    let message = "Authentication failed";
+    if (error instanceof SignInCallbackError) {
+      message = error.message;
+    } else {
+      console.error(
+        `[mcp-hosted] sign-in callback failed: ${sanitizeForLog(
+          error instanceof Error ? error.message : "unknown error"
+        )}`
+      );
+    }
     headers.set("Content-Type", "application/json");
+    headers.set("Cache-Control", "no-store");
     return new Response(JSON.stringify({ error: message }), {
       status: 400,
       headers,
@@ -1044,6 +1090,22 @@ function renderSiteRoutingLandingPage(
 // auth, so there is no Umbraco to ask. A version-gated collection counts its
 // oldest (no-version) variant here; the real per-request set is resolved in
 // `createPerRequestServer`, which fetches the connected version.
+//
+// Some collections (e.g. permission-filtered ones in `@umbraco-cms/mcp-dev`)
+// read `user.allowedSections` and throw when there is no user. `safeToolCount`
+// catches that and reports `toolCount: null` ("unknown") for that collection
+// instead of letting the whole `/info` response 500. The JSON shape is
+// otherwise unchanged.
+
+type InfoCollection = HostedMcpServerOptions["collections"][number];
+
+function safeToolCount(c: InfoCollection): number | null {
+  try {
+    return c.tools(undefined).length;
+  } catch {
+    return null;
+  }
+}
 
 function renderInfoResponse(
   options: HostedMcpServerOptions,
@@ -1058,7 +1120,7 @@ function renderInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1072,7 +1134,7 @@ function renderInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));
@@ -1095,7 +1157,7 @@ function renderMultiSiteInfoResponse(
     collections: options.collections.map((c) => ({
       name: c.metadata.name,
       displayName: c.metadata.displayName,
-      toolCount: c.tools(undefined).length,
+      toolCount: safeToolCount(c),
     })),
     modes: [...options.allModeNames],
     slices: [...options.allSliceNames].filter((s) => s !== "other"),
@@ -1114,7 +1176,7 @@ function renderMultiSiteInfoResponse(
       collections: cs.collections.map((c) => ({
         name: c.metadata.name,
         displayName: c.metadata.displayName,
-        toolCount: c.tools(undefined).length,
+        toolCount: safeToolCount(c),
       })),
       modes: [...cs.allModeNames],
     }));

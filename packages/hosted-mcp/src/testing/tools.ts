@@ -14,7 +14,7 @@ export async function getToolNames(
   page: Page,
   knownTools: string[],
 ): Promise<string[]> {
-  await page.getByText("Connected").waitFor({ state: "visible", timeout: 15000 });
+  await page.getByText("Connected", { exact: true }).waitFor({ state: "visible", timeout: 15000 });
 
   const toolsTab = page.getByRole("tab", { name: /Tools/i });
   await toolsTab.waitFor({ timeout: 10000 });

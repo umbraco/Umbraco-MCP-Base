@@ -27,7 +27,7 @@ import { setServerRef, clearServerRef } from "../helpers/server-ref.js";
  */
 export interface ElicitationMock {
   /** The underlying jest.fn() mock for elicitInput. Use for assertions. */
-  mock: ReturnType<typeof createMockFn>;
+  mock: JestMockFn;
   /** Configure mock to accept all confirmations (default). */
   acceptAll: () => void;
   /** Configure mock to reject all confirmations. */
@@ -39,17 +39,16 @@ export interface ElicitationMock {
 }
 
 // Use a dynamic import-compatible mock function creator
-// Tests must pass their jest.fn reference since we can't import jest in ESM
+// Tests must pass their jest.fn reference since we can't import jest in ESM.
+// `any` keeps `jest.fn` (whatever its generic instantiation) assignable here
+// without depending on Jest's types; `unknown` would reject it.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type MockFn = (...args: any[]) => any;
 type JestMockFn = MockFn & {
   mockResolvedValue: (value: any) => any;
   mockReset: () => any;
 };
-
-function createMockFn(): JestMockFn {
-  // This will be overridden by the caller
-  throw new Error("createMockFn should not be called directly");
-}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
  * Set up elicitation mocking for integration tests.
@@ -95,7 +94,8 @@ export function setupElicitationMock(
   acceptAll();
 
   // Register the mock server
-  setServerRef({ elicitInput: mock } as any);
+  // A stand-in exposing only the method elicitation calls.
+  setServerRef({ elicitInput: mock } as unknown as Parameters<typeof setServerRef>[0]);
 
   return {
     mock,

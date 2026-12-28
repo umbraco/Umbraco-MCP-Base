@@ -37,7 +37,7 @@ type ApiClient = ReturnType<typeof getYourAPI>;
 const inputSchema = {
   name: z.string().min(1).describe("Name of the folder to create"),
   parentId: z
-    .uuid()
+    .guid()
     .optional()
     .describe("ID of the parent folder. Omit to create the folder at the root."),
 };

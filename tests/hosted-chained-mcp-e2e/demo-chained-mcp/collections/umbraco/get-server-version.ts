@@ -2,7 +2,6 @@
  * Real Umbraco API tool — calls the server information endpoint via the SDK fetch client.
  * Used to prove in-process MCP chaining works with real API calls.
  */
-import { z } from "zod";
 import {
   UmbracoManagementClient,
   type ToolDefinition,

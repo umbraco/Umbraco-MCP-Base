@@ -12,6 +12,9 @@ const BASE_URL = "https://localhost:44391";
 const API_URL = "/umbraco/management/api/v1/item";
 const START = new Date("2026-01-01T00:00:00Z").getTime();
 
+// What the client resolves to with `returnFullResponse: true`
+type FullResponse = { status: number; data: unknown };
+
 const mockFetch = jest.fn<typeof fetch>();
 const originalFetch = globalThis.fetch;
 
@@ -53,7 +56,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function get(options: Record<string, unknown> = { returnFullResponse: true }): Promise<any> {
+function get(options: Record<string, unknown> = { returnFullResponse: true }): Promise<FullResponse> {
   return UmbracoManagementClient({ method: "GET", url: API_URL }, options);
 }
 
@@ -75,7 +78,7 @@ beforeEach(() => {
     apiRequests.push({ url, method: init?.method, authorization, body: init?.body });
     return apiResponder(authorization);
   });
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
   jest.spyOn(console, "error").mockImplementation(() => {});
 
   initializeUmbracoFetch({ baseUrl: BASE_URL, clientId: "cid", clientSecret: "sec" });
@@ -84,7 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 describe("client-credentials token cache (#401)", () => {
@@ -214,7 +217,7 @@ describe("client-credentials token cache (#401)", () => {
     });
 
     it("resends a POST with the same body", async () => {
-      const result: any = await UmbracoManagementClient(
+      const result = await UmbracoManagementClient<FullResponse>(
         { method: "POST", url: API_URL, data: { name: "x" } },
         { returnFullResponse: true }
       );

@@ -6,6 +6,9 @@
 
 import { createCliTestClient, type CliTestClient } from "../helpers/cli-client.js";
 
+/** Narrows a tool-result content item to text content. */
+const isTextContent = (c: { type: string }): c is { type: "text"; text: string } => c.type === "text";
+
 describe("Dry-Run Mode (CLI)", () => {
   let client: CliTestClient;
 
@@ -36,13 +39,13 @@ describe("Dry-Run Mode (CLI)", () => {
     // When the tool has an outputSchema, the MCP SDK may reject the dry-run
     // structured response (schema mismatch), returning it as an error with
     // the dry-run data in the error text.
-    const structured = (result as any).structuredContent;
+    const structured = result.structuredContent;
     if (structured?.dryRun) {
       expect(structured.dryRun).toBe(true);
       expect(structured.toolName).toBe(mutationTool.name);
     } else {
       // Check text content for dry-run markers
-      const textContent = result.content?.find((c: any) => c.type === "text");
+      const textContent = result.content?.find(isTextContent);
       expect(textContent).toBeDefined();
       const text = textContent!.text as string;
       // The response should indicate dry-run was active (either directly or via validation error)
@@ -62,11 +65,11 @@ describe("Dry-Run Mode (CLI)", () => {
     expect(result).toBeDefined();
 
     // Read-only tools should NOT have dry-run markers
-    const structured = (result as any).structuredContent;
+    const structured = result.structuredContent;
     if (structured) {
       expect(structured.dryRun).toBeUndefined();
     } else {
-      const textContent = result.content?.find((c: any) => c.type === "text");
+      const textContent = result.content?.find(isTextContent);
       if (textContent?.text) {
         const parsed = JSON.parse(textContent.text as string);
         expect(parsed.dryRun).toBeUndefined();

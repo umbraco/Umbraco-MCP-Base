@@ -7,14 +7,15 @@ import {
   getUmbracoVersion,
   DEFAULT_VERSION_CHECK_TIMEOUT_MS,
 } from "@umbraco-cms/mcp-server-sdk";
-import type { ToolCollectionExport, ToolDefinition, ToolModeDefinition, ServerConfigForCollections, CollectionConfiguration } from "@umbraco-cms/mcp-server-sdk";
+import type { ToolCollectionExport, ToolModeDefinition, ServerConfigForCollections, CollectionConfiguration } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { SiteConfig } from "../../types/multi-site.js";
 import type { AuthProps, ConsentChoices } from "../../types/auth.js";
 import { getServerOptions, buildConsentToolConfig, type HostedMcpServerOptions } from "../worker-entry.js";
 import { mergeConsentChoices, registerCollectionTools, resolveRequestSite, type SiteResolver } from "../create-server.js";
+import type { TestTool } from "./tool-harness.js";
 
-function createMockTool(name: string, slices: string[] = []): ToolDefinition<any, any> {
+function createMockTool(name: string, slices: string[] = []): TestTool {
   return {
     name,
     description: `Test tool: ${name}`,
@@ -25,7 +26,7 @@ function createMockTool(name: string, slices: string[] = []): ToolDefinition<any
 
 function createMockCollection(
   name: string,
-  tools: ToolDefinition<any, any>[],
+  tools: TestTool[],
   displayName?: string,
   description?: string
 ): ToolCollectionExport {
@@ -1018,7 +1019,7 @@ describe("createPerRequestServer with instructions", () => {
 
 describe("createPerRequestServer — version check", () => {
   const mockFetch = jest.fn<typeof fetch>();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
 
   function jsonResponse(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), {
@@ -1151,6 +1152,101 @@ describe("createPerRequestServer — version check", () => {
     },
   );
 
+  describe("when the site answers the Management API with an HTML sign-in page", () => {
+    const SECRET = "anti-forgery-token-abc123";
+    const html = () =>
+      new Response(
+        `<!doctype html><html><head><title>Umbraco - Sign In</title></head><body>` +
+          `<form action="/umbraco/basic-auth"><input name="__RequestVerificationToken" value="${SECRET}"></form></body></html>`,
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+
+    async function startBlocked(blockedPath: string) {
+      mockFetch.mockImplementation((async (input: unknown) => {
+        const url = String(input);
+        if (url.includes(blockedPath)) return html();
+        if (url.includes("/server/information")) return jsonResponse({ version: "15.2.0" });
+        if (url.includes("/user/current")) return jsonResponse({});
+        return jsonResponse({}, 404);
+      }) as typeof fetch);
+
+      const { createPerRequestServer, UmbracoSignInUnavailableError } = await import("../create-server.js");
+      const { setTelemetryAdapter, clearTelemetryAdapter } = await import("@umbraco-cms/mcp-server-sdk");
+      const { SERVER_INIT_SPAN, HostedTelemetryAttributes } = await import("../../telemetry/attributes.js");
+      const kvDelete = jest.fn(async () => undefined);
+      const defaultEnv = makeMockEnv();
+      const env = makeMockEnv({
+        OAUTH_KV: { ...(defaultEnv.OAUTH_KV as object), delete: kvDelete },
+      } as unknown as Partial<HostedMcpEnv>);
+      const recorded: { name: string; attributes: Record<string, unknown> }[] = [];
+      setTelemetryAdapter({
+        startSpan: (name, attributes, fn) => {
+          const span = { name, attributes: { ...attributes } as Record<string, unknown> };
+          recorded.push(span);
+          return fn({ setAttribute: (key, value) => { span.attributes[key] = value; } });
+        },
+      });
+      const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+      const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const thrown = await createPerRequestServer(
+          { ...baseOptions, expectedUmbracoMajor: "17" },
+          env,
+          mockProps,
+        ).then(
+          () => undefined,
+          (e) => e as Error,
+        );
+        const logged = [logSpy, warnSpy, errorSpy]
+          .flatMap((spy) => spy.mock.calls)
+          .map((args) => args.map(String).join(" "))
+          .join("\n");
+        return { thrown, logged, recorded, kvDelete, SERVER_INIT_SPAN, HostedTelemetryAttributes, UmbracoSignInUnavailableError };
+      } finally {
+        clearTelemetryAdapter();
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    }
+
+    it.each(["/user/current", "/server/information"])(
+      "fails the start clearly as site-blocked for %s, keeping the token and not leaking the body",
+      async (path) => {
+        const r = await startBlocked(path);
+
+        // A `/server/information` page alone is only a degraded version check;
+        // the user/current one fails the session.
+        if (path === "/server/information") {
+          expect(r.thrown).toBeUndefined();
+          expect(r.logged).not.toContain(SECRET);
+          expect(r.logged).not.toContain("unparseable version");
+          return;
+        }
+
+        expect(r.thrown).toBeInstanceOf(Error);
+        expect(r.thrown).not.toBeInstanceOf(TypeError);
+        expect(r.thrown).not.toBeInstanceOf(r.UmbracoSignInUnavailableError);
+        expect(r.thrown!.name).toBe("ManagementApiBlockedError");
+        expect(r.thrown!.message).toContain("returned a sign-in page instead of the Management API");
+        expect(r.thrown!.message).toContain("/umbraco/management/api");
+        expect(r.thrown!.message).not.toContain(SECRET);
+        expect(r.thrown!.message).not.toContain("<");
+        expect(r.logged).toContain("mode=site-blocked cause=site-blocked tools=0");
+        expect(r.logged).not.toContain(SECRET);
+        expect(r.logged).not.toContain("<!doctype");
+
+        const init = r.recorded.find((s) => s.name === r.SERVER_INIT_SPAN)!;
+        expect(init.attributes[r.HostedTelemetryAttributes.INIT_MODE]).toBe("site-blocked");
+        expect(init.attributes[r.HostedTelemetryAttributes.INIT_CAUSE]).toBe("site-blocked");
+        expect(init.attributes[r.HostedTelemetryAttributes.INIT_TOOL_COUNT]).toBe(0);
+        // A deliberate site restriction is not a dead sign-in.
+        expect(r.kvDelete).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it("resolves within the deadline when /server/information stalls, with an 'Unable to verify' warning", async () => {
     const { createPerRequestServer } = await import("../create-server.js");
     let serverInfoSignal: AbortSignal | undefined;
@@ -1202,6 +1298,120 @@ describe("createPerRequestServer — version check", () => {
       )
     ).rejects.toThrow("no longer available");
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("fails retryably, not as a lost site, when resolveSite throws, and keeps the stored token", async () => {
+    const { createPerRequestServer } = await import("../create-server.js");
+    const { setTelemetryAdapter, clearTelemetryAdapter } = await import("@umbraco-cms/mcp-server-sdk");
+    const { SERVER_INIT_SPAN, HostedTelemetryAttributes } = await import("../../telemetry/attributes.js");
+    const kvDelete = jest.fn(async () => undefined);
+    // Default mock env: KV holds a stored token, so "not deleted" is meaningful.
+    const defaultEnv = makeMockEnv();
+    const env = makeMockEnv({
+      OAUTH_KV: { ...(defaultEnv.OAUTH_KV as object), delete: kvDelete },
+    } as unknown as Partial<HostedMcpEnv>);
+    const resolverError = new Error("site probe failed: status=503");
+    const recorded: { name: string; attributes: Record<string, unknown> }[] = [];
+    setTelemetryAdapter({
+      startSpan: (name, attributes, fn) => {
+        const span = { name, attributes: { ...attributes } as Record<string, unknown> };
+        recorded.push(span);
+        return fn({ setAttribute: (key, value) => { span.attributes[key] = value; } });
+      },
+    });
+    const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const start = createPerRequestServer(
+        {
+          ...baseOptions,
+          resolveSite: async () => {
+            throw resolverError;
+          },
+        } as typeof baseOptions,
+        env,
+        { ...mockProps, consentChoices: { siteId: "some-site" } },
+      );
+      await expect(start).rejects.toThrow("isn't responding right now");
+      await expect(start).rejects.not.toThrow("Connect again and choose a site.");
+      const thrown = await start.catch((x) => x);
+      const { UmbracoSignInUnavailableError } = await import("../create-server.js");
+      expect(thrown).not.toBeInstanceOf(UmbracoSignInUnavailableError);
+      expect(thrown.cause).toBe(resolverError);
+      expect(mockFetch).not.toHaveBeenCalled();
+
+      const done = logSpy.mock.calls
+        .map((args) => String(args[0]))
+        .find((l) => l.includes("createPerRequestServer:done"));
+      expect(done).toContain("mode=site-unreachable cause=site-unreachable tools=0");
+    } finally {
+      clearTelemetryAdapter();
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+
+    const init = recorded.find((s) => s.name === SERVER_INIT_SPAN)!;
+    expect(init.attributes[HostedTelemetryAttributes.INIT_MODE]).toBe("site-unreachable");
+    expect(init.attributes[HostedTelemetryAttributes.INIT_CAUSE]).toBe("site-unreachable");
+    expect(init.attributes[HostedTelemetryAttributes.INIT_TOOL_COUNT]).toBe(0);
+    expect(kvDelete).not.toHaveBeenCalled();
+  });
+
+  it("logs a resolveSite throw without the site's alias or a stack", async () => {
+    const { createPerRequestServer } = await import("../create-server.js");
+    const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(
+        createPerRequestServer(
+          {
+            ...baseOptions,
+            resolveSite: async () => {
+              throw new TypeError("getaddrinfo ENOTFOUND Secret-Alias.euwest01.umbraco.io");
+            },
+          } as typeof baseOptions,
+          makeMockEnv(),
+          { ...mockProps, consentChoices: { siteId: "secret-alias.euwest01" } },
+        )
+      ).rejects.toThrow("isn't responding right now");
+
+      const lines = [...logSpy.mock.calls, ...errorSpy.mock.calls].map((args) => args.map(String).join(" "));
+      const thrown = lines.filter((l) => l.includes("site resolution threw"));
+      expect(thrown).toHaveLength(1);
+      expect(thrown[0]).toContain("TypeError: getaddrinfo ENOTFOUND");
+      expect(errorSpy.mock.calls.every((args) => args.length === 1)).toBe(true);
+      expect(lines.some((l) => /secret-alias/i.test(l))).toBe(false);
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("keeps the logged error readable when the alias is an ordinary word", async () => {
+    const { createPerRequestServer } = await import("../create-server.js");
+    const logSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(
+        createPerRequestServer(
+          {
+            ...baseOptions,
+            resolveSite: async () => {
+              throw new Error("site probe failed: status=503 for site.euwest01.umbraco.io");
+            },
+          } as typeof baseOptions,
+          makeMockEnv(),
+          { ...mockProps, consentChoices: { siteId: "site" } },
+        )
+      ).rejects.toThrow("isn't responding right now");
+      const line = errorSpy.mock.calls.map((args) => String(args[0])).find((l) => l.includes("site resolution threw"))!;
+      expect(line).toContain("Error: site probe failed: status=503 for ");
+      expect(line).not.toContain("site.euwest01");
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   it("never leaks the per-request check onto the SDK's shared version-check singleton", async () => {
@@ -1291,7 +1501,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
   };
 
   /** A collection whose `tools` records the options each call received. */
-  function recordingCollection(seen: unknown[], tools: ToolDefinition<any, any>[] = []): ToolCollectionExport {
+  function recordingCollection(seen: unknown[], tools: TestTool[] = []): ToolCollectionExport {
     return {
       metadata: { name: "recorded", displayName: "Recorded", description: "" },
       tools: (_user, options) => {
@@ -1331,7 +1541,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
   let errorSpy: ReturnType<typeof jest.spyOn>;
 
   beforeEach(() => {
-    (globalThis as any).fetch = mockFetch;
+    globalThis.fetch = mockFetch;
     mockFetch.mockReset();
     logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
     errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -1415,7 +1625,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
 
     let release!: () => void;
     let gate: Promise<void> = Promise.resolve();
-    const probe: ToolDefinition<any, any> = {
+    const probe: TestTool = {
       name: "probe",
       description: "probe",
       slices: ["read"],
@@ -1428,7 +1638,7 @@ describe("createPerRequestServer — connected Umbraco version", () => {
             { type: "text" as const, text: JSON.stringify({ before, after, extra: getUmbracoVersion(extra) }) },
           ],
         };
-      }) as any,
+      }) as TestTool["handler"],
     };
     const collection = recordingCollection([], [probe]);
 
@@ -1528,7 +1738,7 @@ describe("registerCollectionTools", () => {
   const allowAllConfig: CollectionConfiguration = { ...DEFAULT_COLLECTION_CONFIG };
 
   it("forwards `_meta` declared on a ToolDefinition to registerTool", () => {
-    const fileTool: ToolDefinition<any, any> = {
+    const fileTool: TestTool = {
       ...createMockTool("create-media-from-file", ["create"]),
       _meta: { "openai/fileParams": ["file"] },
     };
@@ -1538,7 +1748,7 @@ describe("registerCollectionTools", () => {
     registerCollectionTools(
       server,
       [createMockCollection("media", [fileTool, plainTool])],
-      {} as any,
+      {},
       allowAllConfig,
     );
 
@@ -1554,7 +1764,7 @@ describe("registerCollectionTools", () => {
   });
 
   it("does not crash when a tool declares an empty `_meta` object", () => {
-    const tool: ToolDefinition<any, any> = {
+    const tool: TestTool = {
       ...createMockTool("with-empty-meta", ["read"]),
       _meta: {},
     };
@@ -1563,7 +1773,7 @@ describe("registerCollectionTools", () => {
     registerCollectionTools(
       server,
       [createMockCollection("misc", [tool])],
-      {} as any,
+      {},
       allowAllConfig,
     );
 
@@ -1576,14 +1786,14 @@ describe("registerCollectionTools", () => {
 
   it("carries the request's telemetry values on the handler's context", async () => {
     const tool = createMockTool("read-thing", ["read"]);
-    const seen: any[] = [];
+    const seen: unknown[] = [];
     tool.handler = (async (_args: unknown, extra: unknown) => {
       seen.push(extra);
       return { content: [{ type: "text" as const, text: "ok" }] };
-    }) as any;
+    }) as TestTool["handler"];
 
     const server = makeMockServer();
-    registerCollectionTools(server, [createMockCollection("misc", [tool])], {} as any, allowAllConfig, {
+    registerCollectionTools(server, [createMockCollection("misc", [tool])], {}, allowAllConfig, {
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
@@ -1592,11 +1802,11 @@ describe("registerCollectionTools", () => {
     const [, , registered] = (server.registerTool as jest.Mock).mock.calls[0] as [
       string,
       unknown,
-      (...args: any[]) => Promise<unknown>,
+      (...args: unknown[]) => Promise<unknown>,
     ];
     await registered({}, { sessionId: "sess-a" });
 
-    expect(seen[0][TELEMETRY_CONTEXT_KEY]).toEqual({
+    expect((seen[0] as Record<PropertyKey, unknown>)[TELEMETRY_CONTEXT_KEY]).toEqual({
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
@@ -1607,7 +1817,7 @@ describe("registerCollectionTools", () => {
     const tool = createMockTool("read-thing", ["read"]);
 
     const server = makeMockServer();
-    registerCollectionTools(server, [createMockCollection("misc", [tool])], {} as any, allowAllConfig);
+    registerCollectionTools(server, [createMockCollection("misc", [tool])], {}, allowAllConfig);
 
     const [, , registered] = (server.registerTool as jest.Mock).mock.calls[0] as [
       string,
@@ -1623,34 +1833,34 @@ describe("registerCollectionTools", () => {
     // same tool definition through its own `registerCollectionTools` pass. The
     // two calls are then interleaved and resolved out of order; each must still
     // see only its own request's values.
-    const seen: Array<{ session: unknown; carried: any }> = [];
+    const seen: Array<{ session: unknown; carried: unknown }> = [];
     const gate: Array<() => void> = [];
     const sharedTool = createMockTool("read-thing", ["read"]);
-    sharedTool.handler = (async (_args: unknown, extra: any) => {
+    sharedTool.handler = (async (_args: unknown, extra?: Record<PropertyKey, unknown>) => {
       seen.push({ session: extra?.sessionId, carried: extra?.[TELEMETRY_CONTEXT_KEY] });
       await new Promise<void>((resolve) => gate.push(resolve));
       return { content: [{ type: "text" as const, text: "ok" }] };
-    }) as any;
+    }) as TestTool["handler"];
     const collections = [createMockCollection("misc", [sharedTool])];
 
     const serverA = makeMockServer();
-    registerCollectionTools(serverA, collections, {} as any, allowAllConfig, {
+    registerCollectionTools(serverA, collections, {}, allowAllConfig, {
       tenant: "hash-a",
       region: "euwest01",
       loginSession: "login-a",
     });
     const serverB = makeMockServer();
-    registerCollectionTools(serverB, collections, {} as any, allowAllConfig, {
+    registerCollectionTools(serverB, collections, {}, allowAllConfig, {
       tenant: "hash-b",
       region: "uksouth01",
       loginSession: "login-b",
     });
 
     const handlerA = (serverA.registerTool as jest.Mock).mock.calls[0][2] as (
-      ...args: any[]
+      ...args: unknown[]
     ) => Promise<unknown>;
     const handlerB = (serverB.registerTool as jest.Mock).mock.calls[0][2] as (
-      ...args: any[]
+      ...args: unknown[]
     ) => Promise<unknown>;
 
     const inFlightA = handlerA({}, { sessionId: "sess-a" });

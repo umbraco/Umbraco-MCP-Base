@@ -131,7 +131,7 @@ test.describe("Cloud MCP Inspector E2E", () => {
     // a silent SSO completion via id.umbraco.com, and back to the worker's
     // /callback before the Inspector is reauthenticated. Wait generously.
     await page
-      .getByText("Connected")
+      .getByText("Connected", { exact: true })
       .waitFor({ state: "visible", timeout: 90_000 });
 
     // The cloud-worker reuses the template's collections, so we check the

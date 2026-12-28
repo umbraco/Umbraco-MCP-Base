@@ -6,7 +6,6 @@
  */
 
 import { http, HttpResponse } from "msw";
-import { v4 as uuid } from "uuid";
 import {
   initializeMockData,
   mockItems,
@@ -107,7 +106,7 @@ export const handlers = [
       isActive?: boolean;
     };
 
-    const id = uuid();
+    const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
     const newItem: MockItem = {

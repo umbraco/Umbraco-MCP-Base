@@ -12,10 +12,10 @@
  */
 
 // Polyfill Symbol.asyncDispose for Jest VM context compatibility
-(Symbol as any).asyncDispose ??= Symbol.for("Symbol.asyncDispose");
-(Symbol as any).dispose ??= Symbol.for("Symbol.dispose");
+(Symbol as { asyncDispose?: symbol }).asyncDispose ??= Symbol.for("Symbol.asyncDispose");
+(Symbol as { dispose?: symbol }).dispose ??= Symbol.for("Symbol.dispose");
 
-import { readFileSync, mkdirSync, writeFileSync, rmSync, existsSync, cpSync } from "fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, cpSync } from "fs";
 import { join, dirname, resolve } from "path";
 import { tmpdir } from "os";
 import { fileURLToPath } from "url";
@@ -130,7 +130,7 @@ async function executeQuery(
       })) {
         if (message.type === "system" && message.subtype === "init") {
           if (options.verbose) {
-            console.log("Available tools:", (message as any).tools?.length || 0);
+            console.log("Available tools:", message.tools?.length || 0);
           }
         }
         if (message.type === "assistant" && message.message.content) {
@@ -160,8 +160,18 @@ async function executeQuery(
       // baselines) and only need the partial transcript, not a hard failure — so
       // treat any SDK-reported ceiling as an unsuccessful (not fatal) result and
       // let anything else (a genuine bug, not a resource ceiling) propagate.
+      //
+      // The same ceiling can also surface as the CLI subprocess dying outright
+      // ("Claude Code process exited with code 1") after it has already emitted
+      // the "Prompt is too long" text, so that shape is treated the same way.
+      // It still returns success: false, so every WITH-skill test — which asserts
+      // result.success — keeps failing on a genuine crash.
       const message = err instanceof Error ? err.message : String(err);
-      if (/^claude code returned an error result:/i.test(message)) {
+      if (
+        /^claude code (returned an error result:|process exited with code 1)/i.test(
+          message
+        )
+      ) {
         return {
           finalResult: assistantText.trim(),
           success: false,
@@ -175,14 +185,14 @@ async function executeQuery(
 
     const isSuccess = result?.subtype === "success";
     const isMaxTurns = result?.subtype === "error_max_turns";
-    const finalText = isSuccess ? result.result : assistantText.trim();
+    const finalText = result?.subtype === "success" ? result.result : assistantText.trim();
 
     return {
       finalResult: finalText,
       success: isSuccess || (isMaxTurns && assistantText.length > 0),
       toolCalls,
-      cost: (result as any)?.total_cost_usd || 0,
-      turns: (result as any)?.num_turns || 0
+      cost: result?.total_cost_usd || 0,
+      turns: result?.num_turns || 0
     };
   } finally {
     abortController.abort();

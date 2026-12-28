@@ -42,6 +42,7 @@ import {
   TelemetryAttributes,
   SERVER_INFORMATION_PATH,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   type TelemetrySpan,
   type ToolCollectionExport,
   type ToolModeDefinition,
@@ -55,50 +56,23 @@ import {
   type RequestTransport,
 } from "@umbraco-cms/mcp-server-sdk";
 import { resolveRequestTelemetry, siteRef } from "../telemetry/request-telemetry.js";
+import { aliasOnly } from "../cloud/site-id.js";
 import type { HostedMcpEnv } from "../types/env.js";
-import type { MultiSiteConfig, SiteConfig } from "../types/multi-site.js";
+import type { MultiSiteConfig, SiteConfig, SiteRoutingResolver } from "../types/multi-site.js";
 import { loadWorkerConfig, loadSiteConfig } from "../config/worker-config.js";
+import { loginStoreEnvForSession } from "../auth/login-store.js";
 import { NO_TOOLS_SENTINEL } from "./chained-filter.js";
 import { createFetchClientFromKV } from "../http/umbraco-fetch-client.js";
+import { fetchCurrentUser, assertManagementApiObject, ManagementApiBlockedError } from "./current-user.js";
 import type { AuthProps, ConsentChoices } from "../types/auth.js";
 import { deleteStoredUmbracoToken, type RefreshFailureReason } from "../auth/token-storage.js";
-
-/**
- * Fetches the current user from Umbraco's Management API.
- * Used to provide per-user tool filtering based on allowed sections.
- */
-async function fetchCurrentUser(
-  fetchClient: Awaited<ReturnType<typeof createFetchClientFromKV>> & {}
-): Promise<Record<string, unknown>> {
-  let user: Record<string, unknown> = {};
-  try {
-    const fetched = await fetchClient({
-      url: "/umbraco/management/api/v1/user/current",
-      method: "GET",
-    });
-    user = (fetched ?? {}) as Record<string, unknown>;
-  } catch {
-    // If we can't fetch the user, fall through to defaults. Tools that
-    // gate on permissions will see empty arrays and refuse to expose
-    // themselves; a definitively dead token fails server creation below.
-  }
-  // Guarantee the array-shaped fields downstream policy predicates iterate
-  // over. Without this, every consumer has to guard with `?? []` against the
-  // empty-object fallback above (and against partial responses).
-  if (!Array.isArray(user.allowedSections)) user.allowedSections = [];
-  if (!Array.isArray(user.userGroupIds)) user.userGroupIds = [];
-  return user;
-}
 
 /**
  * Callback to dynamically resolve a SiteConfig from a site identifier.
  * Used for URL-based site routing where sites are not statically enumerated.
  * Return null to reject unknown sites.
  */
-export type SiteResolver = (
-  siteId: string,
-  env: HostedMcpEnv
-) => SiteConfig | null | Promise<SiteConfig | null>;
+export type SiteResolver = SiteRoutingResolver;
 
 /**
  * Resolves to a server-level `instructions` string that the MCP server sends
@@ -514,18 +488,53 @@ function signInUnavailable(
   message: string
 ): UmbracoSignInUnavailableError {
   const mode = SIGN_IN_UNAVAILABLE_MODES[cause];
-  console.log(
-    `[mcp-hosted] createPerRequestServer:done id=${traceId} mode=${mode} cause=${cause} tools=0 elapsedMs=${Date.now() - initStartedAt}`
-  );
+  recordFailedStart(initSpan, traceId, initStartedAt, mode, cause);
   if (mode === "auth-misconfigured") {
     console.warn(
       `[mcp-hosted] createPerRequestServer id=${traceId} sign-in unavailable cause=${cause}: ${message}`
     );
   }
+  return new UmbracoSignInUnavailableError(cause, message);
+}
+
+/**
+ * Writes the `:done` log line and the init span's mode, cause and tool count
+ * for a start that built no server.
+ */
+function recordFailedStart(
+  initSpan: TelemetrySpan,
+  traceId: string,
+  initStartedAt: number,
+  mode: Exclude<ServerInitMode, "full">,
+  cause: string
+): void {
+  console.log(
+    `[mcp-hosted] createPerRequestServer:done id=${traceId} mode=${mode} cause=${cause} tools=0 elapsedMs=${Date.now() - initStartedAt}`
+  );
   initSpan.setAttribute(HostedTelemetryAttributes.INIT_MODE, mode);
   initSpan.setAttribute(HostedTelemetryAttributes.INIT_TOOL_COUNT, 0);
   initSpan.setAttribute(HostedTelemetryAttributes.INIT_CAUSE, cause);
-  return new UmbracoSignInUnavailableError(cause, message);
+}
+
+/**
+ * An error from site resolution as one log-safe line: its name and message,
+ * with the site's id and alias replaced by `safeSiteId`. A custom resolver or
+ * validator can let a fetch error through whose message names the host, and
+ * the plaintext alias must not reach the logs. The stack is left out for the
+ * same reason.
+ *
+ * Only replaced where it stands as a hostname label or path segment (a whole
+ * token followed by `.` or `/`), so an alias that is also an ordinary word
+ * ("site", "error") doesn't blank out the message it appears in.
+ */
+function describeSiteError(err: unknown, siteId: string | undefined, safeSiteId: string): string {
+  let text = err instanceof Error ? `${err.name}: ${err.message}` : "non-Error value thrown";
+  const secrets = siteId ? [siteId, aliasOnly(siteId)].filter((secret) => secret.length > 0) : [];
+  for (const secret of secrets) {
+    const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`(?<![a-z0-9-])${escaped}(?=[./])`, "gi"), safeSiteId);
+  }
+  return text;
 }
 
 /**
@@ -544,6 +553,8 @@ function signInUnavailable(
  *   tied back to the session that hit it
  * @returns Configured McpServer ready to handle the request
  * @throws {UmbracoSignInUnavailableError} When this session has no usable Umbraco sign-in
+ * @throws {Error} When resolving the session's site threw (recorded as
+ *   `mode=site-unreachable`). Retryable; the stored sign-in is left untouched.
  */
 export async function createPerRequestServer(
   options: CreateServerOptions,
@@ -551,6 +562,10 @@ export async function createPerRequestServer(
   props: AuthProps,
   sessionId?: string
 ): Promise<McpServer> {
+  // A session started through a router host keeps its login in the router's
+  // store: read and refresh the Umbraco token there (see auth/login-store.ts).
+  env = loginStoreEnvForSession(env, props);
+
   // Install the tracing adapter first: it has to be in place before the init
   // span below is opened, let alone before any tool can run. Only static facts
   // go on it — see `createCloudflareTracingAdapter` for why request-scoped
@@ -659,7 +674,16 @@ async function initPerRequestServer(
   // Uses the site's base URL for API calls instead of the global env URL.
   let effectiveEnv = env;
   const siteId = props.consentChoices?.siteId;
-  const site = await resolveRequestSite(siteId, options, env);
+  let site: Awaited<ReturnType<typeof resolveRequestSite>>;
+  try {
+    site = await resolveRequestSite(siteId, options, env);
+  } catch (err) {
+    console.error(
+      `[mcp-hosted] createPerRequestServer id=${traceId} site resolution threw: ${describeSiteError(err, siteId, safeSiteId)}`
+    );
+    recordFailedStart(initSpan, traceId, initStartedAt, "site-unreachable", "site-unreachable");
+    throw new Error("The Umbraco site isn't responding right now. Try again shortly.", { cause: err });
+  }
 
   // A grant for a site that no longer resolves must not carry on against the
   // env-level Umbraco with none of that site's restrictions.
@@ -729,7 +753,11 @@ async function initPerRequestServer(
         url: SERVER_INFORMATION_PATH,
         method: "GET",
       }, { signal })
-    ).then((info) => ({ version: (info as { version: string }).version }));
+    ).then((info) => {
+      // An HTML page here would otherwise read as the version "undefined".
+      assertManagementApiObject(info);
+      return { version: (info as { version: string }).version };
+    });
     return serverInformationRequest;
   }
 
@@ -766,11 +794,25 @@ async function initPerRequestServer(
   // client, so there's no reason to serialize the round-trips this function
   // makes per request. The server-info fetch always runs; the check only when
   // `expectedUmbracoMajor` is set.
-  const [versionCheckMessage, currentUser, serverInformation] = await Promise.all([
-    expectedUmbracoMajor ? checkVersion() : Promise.resolve(null),
-    fetchCurrentUser(fetchClient),
-    fetchServerInformation(),
-  ]);
+  let versionCheckMessage: string | null;
+  let currentUser: Awaited<ReturnType<typeof fetchCurrentUser>>;
+  let serverInformation: Awaited<ReturnType<typeof fetchServerInformation>>;
+  try {
+    [versionCheckMessage, currentUser, serverInformation] = await Promise.all([
+      expectedUmbracoMajor ? checkVersion() : Promise.resolve(null),
+      fetchCurrentUser(fetchClient),
+      fetchServerInformation(),
+    ]);
+  } catch (err) {
+    if (err instanceof ManagementApiBlockedError) {
+      // The site answered with a non-API page: a restriction in front of the
+      // Management API. Not a dead sign-in, so the stored token is kept; and
+      // never log the response body (anti-forgery tokens, site names).
+      recordFailedStart(initSpan, traceId, initStartedAt, "site-blocked", "site-blocked");
+      console.warn(`[mcp-hosted] createPerRequestServer id=${traceId} siteId=${safeSiteId} ${err.message}`);
+    }
+    throw err;
+  }
   const umbracoVersion = serverInformation?.version;
 
   // Those round-trips are also this request's liveness probe. If any hit a
@@ -915,6 +957,11 @@ async function initPerRequestServer(
   // this is a no-op — see registerChainedTools() for the other half of
   // this guarantee.
   useDraft202012ToolSchemas(server);
+  // Input-schema rejections happen in the MCP SDK before any tool decorator
+  // runs, so they get their own span. Carries this request's tenant/region,
+  // and covers chained tools registered on this server later too
+  // (`registerChainedTools` calls it again; the second call is a no-op).
+  useInputValidationTelemetry(server, requestTelemetry);
 
   console.log(
     `[mcp-hosted] createPerRequestServer:done id=${traceId} mode=full tools=${registeredCount} site=${safeSiteId} elapsedMs=${Date.now() - initStartedAt}`
@@ -1039,22 +1086,23 @@ function assertStoreActive(caller: string): void {
  * @param session - This session's store values; a no-op wrapper when absent
  * @returns A callback with the same signature
  */
-export function withRequestSessionContext<Callback extends (...args: any[]) => any>(
+export function withRequestSessionContext<Callback extends (...args: never[]) => unknown>(
   callback: Callback,
   session: HostedSessionContext | undefined
 ): Callback {
   if (!session) {
     return callback;
   }
-  const enterSessionContext = function (this: unknown, ...params: any[]) {
+  const enterSessionContext = function (this: unknown, ...params: unknown[]) {
     // `extra` is `(args, extra)` with an input schema, `(extra)` without.
     // Only its carried, namespaced keys are picked.
     const extra = params[toolCallExtraIndex(params)];
     return runWithRequestContext({ ...pickCarriedRequestContext(extra), ...session }, () => {
       assertStoreActive("tool call");
-      return callback.apply(this, params);
+      return Reflect.apply(callback, this, params);
     });
-  } as Callback;
+    // Variadic and forwards every param, so it has `Callback`'s own signature.
+  } as unknown as Callback;
   // A no-op when the session has no version (the fetch failed).
   return withRequestUmbracoVersion(enterSessionContext, session[UMBRACO_VERSION_CONTEXT_KEY]);
 }
@@ -1100,7 +1148,7 @@ export function registerCollectionTools<TUser>(
   let registered = 0;
   for (const collection of collections) {
     const collectionName = collection.metadata.name;
-    const tools = collection.tools(currentUser as any, { umbracoVersion });
+    const tools = collection.tools(currentUser, { umbracoVersion });
 
     for (const tool of tools) {
       if (!shouldIncludeTool(tool, { collectionName, config: filterConfig })) {
@@ -1125,7 +1173,7 @@ export function registerCollectionTools<TUser>(
           ...(tool._meta ? { _meta: tool._meta } : {}),
         },
         withRequestTelemetryContext(
-          withRequestSessionContext(tool.handler as (...args: any[]) => any, session),
+          withRequestSessionContext(tool.handler, session),
           requestTelemetry,
         ) as ToolCallback<typeof tool.inputSchema>
       );

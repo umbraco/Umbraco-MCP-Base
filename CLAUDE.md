@@ -26,6 +26,7 @@ Each workspace has its own CLAUDE.md with detailed guidance.
 npm install           # Install all workspace dependencies
 npm run build         # Build SDK
 npm run test          # Test SDK
+npm run lint          # ESLint across all workspaces (flat config: eslint.config.mjs)
 ```
 
 Workspace-specific commands use `-w` flag: `npm run build -w packages/mcp-server-sdk`
@@ -96,7 +97,7 @@ Walkthrough: [`scripts/smoke/README.md`](scripts/smoke/README.md).
 | Entry Point | Purpose |
 |-------------|---------|
 | `@umbraco-cms/mcp-server-sdk` | Main: tool helpers, decorators, types, config loaders, CLI helpers (`handleCliCommands`) |
-| `@umbraco-cms/mcp-server-sdk/testing` | Test utilities: setupTestEnvironment, setupMswServer, snapshot helpers |
+| `@umbraco-cms/mcp-server-sdk/testing` | Test utilities: setupTestEnvironment, setupMswServer, snapshot helpers, `expectToolSchemasAcceptUmbracoKeys` (non-RFC key schema guard) |
 | `@umbraco-cms/mcp-server-sdk/evals` | LLM eval framework: runScenarioTest, verification helpers |
 | `@umbraco-cms/mcp-server-sdk/config` | Configuration loading |
 | `@umbraco-cms/mcp-server-sdk/helpers` | API call helpers, `resolveMediaTypeId` |

@@ -45,7 +45,8 @@ import {
 } from '@umbraco-cms/mcp-server-sdk';
 
 const inputSchema = {
-  id: z.string().uuid().describe('The item ID'),
+  // Umbraco keys are not always RFC 4122, so use guid() rather than uuid()
+  id: z.guid().describe('The item ID'),
 };
 
 const getItemTool: ToolDefinition<typeof inputSchema> = {
@@ -209,6 +210,22 @@ return executeVoidApiCall((client) =>
 );
 ```
 
+A void tool can still declare an output schema: use `emptyOutputShape`. `withStandardDecorators` then sets `structuredContent: {}` on a successful result, which the MCP SDK requires once a tool has an `outputSchema`, and `umbraco-mcp-generate-types` emits an empty object type instead of `unknown`. `content` stays `""`, error results are unchanged, and tools whose `outputSchema` is not empty are not affected. Stacks that don't use `withStandardDecorators` can apply `withEmptyOutput` themselves, closest to the handler.
+
+```typescript
+import { emptyOutputShape, executeVoidApiCall, withStandardDecorators } from '@umbraco-cms/mcp-server-sdk';
+
+export default withStandardDecorators({
+  name: 'delete-data-type',
+  description: 'Deletes a data type',
+  inputSchema: { id: z.string() },
+  outputSchema: emptyOutputShape,
+  slices: ['delete'],
+  handler: async ({ id }) =>
+    executeVoidApiCall((client) => client.deleteDataTypeById(id, CAPTURE_RAW_HTTP_RESPONSE)),
+});
+```
+
 #### `executeGetItemsApiCall(apiCall)`
 
 Executes a GET API call and wraps the result as `{ items: data }`.
@@ -225,7 +242,7 @@ return executeGetItemsApiCall((client) =>
 
 #### `withStandardDecorators(tool)`
 
-Applies all standard decorators: error handling and pre-execution checks.
+Applies all standard decorators: error handling, telemetry, cursor pagination, input sanitization, dry-run, pre-execution checks, and `structuredContent: {}` for void tools declaring `emptyOutputShape`.
 
 ```typescript
 import { withStandardDecorators } from '@umbraco-cms/mcp-server-sdk';
@@ -279,6 +296,54 @@ throw new ToolValidationError({
   }
 });
 ```
+
+#### Rejecting unknown arguments
+
+By default, an argument key the tool's input schema doesn't declare is dropped
+and the call goes ahead, so a caller that misremembers a key gets a normal
+success. Opt in to reject the call instead. The tool doesn't run, and the caller
+gets an `isError` result with the path of each unknown key (the first 10, each
+cut to 100 characters), such as `fields[0].mandatory`. Argument values are never
+included.
+
+For tools registered on your server:
+
+```typescript
+import { useStrictToolArguments } from '@umbraco-cms/mcp-server-sdk';
+
+useStrictToolArguments(server);
+```
+
+For tools called through an in-process chained connection, which validates on
+its own:
+
+```typescript
+manager.registerServer({
+  transport: 'in-process',
+  name: 'cms',
+  collections,
+  strictToolArguments: true,
+});
+```
+
+With `registerChainedTools` from `@umbraco-cms/mcp-hosted`, set
+`strictToolArguments: true` on `chainedServer`.
+
+Keys accepted through `z.record` or a passthrough object are not unknown, and a
+tool registered without an `inputSchema` is not checked. `--call` on the CLI still
+only warns.
+
+Each rejection is recorded as one `input_validation_error` span, titled
+`unrecognized_keys` with no key names. For tools on your server, that needs
+`useInputValidationTelemetry` too; chained connections always record it.
+
+> **Some schemas will have valid calls rejected.** The check compares the
+> arguments sent with the parsed result, so don't opt in if an input schema:
+>
+> - renames keys with a transform, because the original keys look unknown
+> - has a union where an earlier option also matches and drops a key that only a
+>   later option declares, such as `z.union([z.object({ a }), z.object({ a, b })])`.
+>   Put the more specific option first, or use `z.discriminatedUnion`.
 
 ### Types
 
@@ -522,6 +587,24 @@ It:
 - returns `getVersionCheckMessage()` for the server's `instructions`, or `null`;
 - never throws. If the guard itself fails, it logs to stderr and returns a message saying the
   version was not checked, so the failure reaches `instructions` instead of looking like a pass.
+
+**Warn first, block later: `prepareStartupVersionCheck`.** The same guard, split in two. It runs
+the check and returns `{ message, version, armBlock }` without turning on the block; call
+`armBlock()` when tools should start being blocked. Use it when a server must show the warning
+before it can block, e.g. a CLI mode that should print the mismatch warning but not refuse a
+`--call`:
+
+```typescript
+const versionCheck = await prepareStartupVersionCheck({ /* same options */ });
+await handleCliCommands(/* … */); // prints versionCheck.message, nothing blocked
+versionCheck.armBlock();          // MCP path: a mismatch now blocks the first tool call once
+```
+
+`version` is the version the instance reported, as reported, so a server that gates tools by
+version doesn't fetch it twice. It is `null` when nothing was fetched: the lookup failed or timed
+out, or a parent checked the same major (no request is made). A server that always needs the
+version should fetch it itself and pass a `client` that returns the cached result.
+`runStartupVersionCheck` is `prepareStartupVersionCheck` followed by `armBlock()`.
 
 **Chained children: `UMBRACO_MCP_PARENT_CHECKED_MAJOR`.** A **parent** MCP server that runs its
 own guard and chains this server as a child process sets this in the child's spawn env to the
@@ -1004,7 +1087,7 @@ The SDK provides several subpath exports for tree-shaking:
 
 - Node.js 22.23.4+, 24.22.1+ or 26.12.1+ (see [Node.js version](#nodejs-version))
 - TypeScript >= 5.0
-- `@anthropic-ai/claude-agent-sdk` (optional, for eval testing)
+- `@anthropic-ai/claude-agent-sdk`, only if you use `@umbraco-cms/mcp-server-sdk/evals`. Install it yourself as a **devDependency** (`npm install -D @anthropic-ai/claude-agent-sdk`). The SDK deliberately does not declare it as a peer dependency: a peer link from a runtime dependency makes npm mark it `devOptional` instead of `dev` in `package-lock.json`, so SBOM tools count it as shipped, and it is licensed under Anthropic's Commercial Terms.
 
 ## Node.js version
 

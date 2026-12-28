@@ -78,8 +78,8 @@ export default {
       apiRoute: ["/mcp", "/at/"],
       apiHandler: createSiteRoutingApiHandler(
         UmbracoMcpAgent.serve("/mcp", { binding: "MCP_AGENT" }) as { fetch: (r: Request, e: CloudWorkerEnv, c: ExecutionContext) => Promise<Response> }
-      ) as any,
-      defaultHandler: createDefaultHandler(options) as any,
+      ),
+      defaultHandler: createDefaultHandler(options),
       authorizeEndpoint: "/authorize",
       tokenEndpoint: "/token",
       clientRegistrationEndpoint: "/register",
@@ -87,6 +87,6 @@ export default {
       allowPlainPKCE: false,
     });
 
-    return createWorkerExport(provider as any, options).fetch(request, env, ctx);
+    return createWorkerExport(provider, options).fetch(request, env, ctx);
   },
 };

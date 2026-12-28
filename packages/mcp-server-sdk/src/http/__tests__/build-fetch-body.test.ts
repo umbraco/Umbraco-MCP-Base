@@ -46,7 +46,7 @@ describe("buildFetchBody", () => {
       fd.emit("end");
     };
     const { Buffer: originalBuffer } = globalThis;
-    (globalThis as any).Buffer = undefined;
+    (globalThis as { Buffer?: unknown }).Buffer = undefined;
     try {
       const result = await buildFetchBody(fd);
       expect(new TextDecoder().decode(result.body as unknown as Uint8Array))

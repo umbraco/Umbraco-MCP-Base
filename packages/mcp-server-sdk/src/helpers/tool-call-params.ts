@@ -25,3 +25,11 @@ export function resolveToolCallParams(params: readonly unknown[]): { args: unkno
     ? { args: params[0], context: params[1] }
     : { args: undefined, context: params[0] };
 }
+
+/**
+ * A tool callback as the MCP SDK actually invokes it: variadic, since the
+ * arity depends on whether the tool declares an `inputSchema` (see above).
+ * Decorators type their wrapper and the call they forward with this, then
+ * cast the wrapper back to the SDK's `ToolCallback`.
+ */
+export type ToolCallbackFn = (...params: unknown[]) => unknown;

@@ -185,7 +185,7 @@ export async function confirmAction(
     const result = await awaitElicitation(() =>
       server.elicitInput({ message, requestedSchema }, requestOptions),
     );
-    return result.action === "accept" && !!(result.content as any)?.confirm;
+    return result.action === "accept" && !!(result.content as { confirm?: unknown } | undefined)?.confirm;
   }
 
   const caps = getCaps.call(server) as
@@ -198,7 +198,7 @@ export async function confirmAction(
     const result = await awaitElicitation(() =>
       server.elicitInput({ message, requestedSchema }, requestOptions),
     );
-    return result.action === "accept" && !!(result.content as any)?.confirm;
+    return result.action === "accept" && !!(result.content as { confirm?: unknown } | undefined)?.confirm;
   }
 
   // Basic elicitation fallback: client advertises `elicitation` but not

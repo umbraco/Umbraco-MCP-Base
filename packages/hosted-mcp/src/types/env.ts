@@ -60,7 +60,6 @@ export interface OAuthProviderHelpers {
  *
  * Required secrets (set via `wrangler secret put`):
  * - UMBRACO_OAUTH_CLIENT_ID
- * - COOKIE_ENCRYPTION_KEY (generate with: openssl rand -hex 32)
  *
  * Required bindings (configured in wrangler.toml):
  * - OAUTH_KV: KV namespace for token storage
@@ -83,13 +82,31 @@ export interface HostedMcpEnv {
   /** OAuth client secret (optional, only needed for confidential clients) */
   UMBRACO_OAUTH_CLIENT_SECRET?: string;
 
-  // Cookie/session encryption
-  /** Encryption key for session cookies (hex string, 32 bytes) */
-  COOKIE_ENCRYPTION_KEY: string;
+  /**
+   * @deprecated Not read by this package: sign-in state lives in KV and
+   * stored Umbraco tokens are encrypted with a key derived per sign-in.
+   * Existing deployments can leave the secret in place or remove it.
+   */
+  COOKIE_ENCRYPTION_KEY?: string;
 
   // KV namespaces
   /** KV namespace for encrypted token storage */
   OAUTH_KV: KVNamespace;
+
+  // Router (optional, see `auth/login-store.ts`)
+  /**
+   * The login store shared with a router Worker and the other Workers behind
+   * it. Used instead of `OAUTH_KV` for requests on a `ROUTER_HOSTS` host.
+   * Required when `ROUTER_HOSTS` is set: such requests fail without it.
+   */
+  OAUTH_KV_SHARED?: KVNamespace;
+  /**
+   * Comma-separated router hostnames (`host` or `host:port`, as in
+   * `URL.host`). Requests arriving on one of them use `OAUTH_KV_SHARED`;
+   * every other request uses `OAUTH_KV`. Unset or empty: no router, and the
+   * Worker behaves as before.
+   */
+  ROUTER_HOSTS?: string;
 
   // Durable Objects
   /** Durable Object namespace for stateful MCP sessions */

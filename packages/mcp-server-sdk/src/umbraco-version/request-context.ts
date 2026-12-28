@@ -71,20 +71,21 @@ export function getUmbracoVersion(context: unknown): string | undefined {
  * @returns A callback with the same signature
  */
 export function withRequestUmbracoVersion<
-  Callback extends (...args: any[]) => any
+  Callback extends (...args: never[]) => unknown
 >(callback: Callback, version: string | undefined): Callback {
   if (typeof version !== "string" || version.length === 0) {
     return callback;
   }
 
-  return function attachUmbracoVersion(this: unknown, ...params: any[]) {
+  return function attachUmbracoVersion(this: unknown, ...params: unknown[]) {
     const extraIndex = toolCallExtraIndex(params);
     const extra = params[extraIndex];
     if (typeof extra === "object" && extra !== null) {
       params[extraIndex] = { ...extra, [UMBRACO_VERSION_CONTEXT_KEY]: version };
     }
-    return callback.apply(this, params);
-  } as Callback;
+    return Reflect.apply(callback, this, params);
+    // Variadic and forwards every param, so it has `Callback`'s own signature.
+  } as unknown as Callback;
 }
 
 /** Leading `major.minor` of a version string; patch, prerelease and build are ignored. */

@@ -15,21 +15,35 @@
  * Request-scoped values (Umbraco version, telemetry) reach the chained
  * handler's `extra` from the caller's explicit `context` when given, else
  * from the active `runWithRequestContext` store. Only those two namespaced
- * keys are copied — never the caller's abort signal or request id.
+ * keys are copied — never the caller's abort signal, session or auth info.
+ *
+ * The caller's request id, `sendRequest` and `sendNotification` are passed
+ * through when the caller is a tool call (a proxy handler forwards its own
+ * `extra`), so an elicitation from the chained handler — `requestApproval`,
+ * `confirmAction` — is sent as part of the outer request and reaches the
+ * real client. Without them the prompt carries `relatedRequestId:
+ * "in-process"`, which no transport knows, and the call fails.
  *
  * A chained server with its own `clientFactory` runs its handler inside a
  * nested `runWithRequestContext` whose `apiClientProvider` is that factory;
  * otherwise the handler inherits the caller's store (and so its client).
  */
 
-import type { ToolDefinition } from "../types/tool-definition.js";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
+import type { AnyToolDefinition } from "../types/tool-definition.js";
 import type { CollectionConfiguration } from "../types/collection-configuration.js";
 import { DEFAULT_COLLECTION_CONFIG } from "../types/collection-configuration.js";
 import { toJsonSchema, toZodSchema } from "../helpers/strict-json-schema-tools.js";
+import { describeUnknownArguments } from "../helpers/strict-tool-arguments.js";
 import { shouldIncludeTool } from "../tool-filtering/tool-filter.js";
 import { createCollectionConfigLoader } from "../tool-filtering/collection-config-loader.js";
 import type { McpConnection, McpInProcessServerConfig, FilterConfig } from "./types.js";
 import { getUmbracoVersion } from "../umbraco-version/request-context.js";
+import {
+  recordInputValidationRejection,
+  UNRECOGNIZED_KEYS_ISSUES,
+} from "../telemetry/input-validation-telemetry.js";
 import {
   getActiveRequestContext,
   pickCarriedRequestContext,
@@ -38,7 +52,7 @@ import {
 } from "../request-context/async-request-context.js";
 
 interface ResolvedTool {
-  tool: ToolDefinition<any, any, any>;
+  tool: AnyToolDefinition;
   collectionName: string;
 }
 
@@ -100,22 +114,41 @@ export class InProcessConnection implements McpConnection {
     }
 
     // Validate like McpServer does for a directly registered tool: apply
-    // defaults and strip unknown keys, so a defaulted field the advertised
-    // schema marks optional still reaches the handler with its default.
+    // defaults and strip unknown keys (or reject them, when opted in), so a
+    // defaulted field the advertised schema marks optional still reaches the
+    // handler with its default.
     const rawSchema = inputSchemaOf(match.tool);
     let parsedArgs: unknown = args;
     if (rawSchema) {
-      const parsed = await toZodSchema(rawSchema).safeParseAsync(args ?? {});
+      const schema = toZodSchema(rawSchema);
+      const parsed = await schema.safeParseAsync(args ?? {});
+      // The handler never runs on a rejection, so its `withTelemetry` span
+      // never opens: record the rejection here, the same way
+      // `useInputValidationTelemetry` does for a directly registered tool.
+      // Inside the caller's span, so the redactor names it `chained/call`.
+      const reject = async (issues: readonly unknown[], text: string) => {
+        await recordInputValidationRejection({
+          toolName: name,
+          annotations: match.tool.annotations,
+          slices: match.tool.slices,
+          collection: match.collectionName,
+          schema,
+          issues,
+          context: carried,
+        });
+        return { content: [{ type: "text", text }], isError: true };
+      };
       if (!parsed.success) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Input validation error: Invalid arguments for tool ${name}: ${parsed.error.message}`,
-            },
-          ],
-          isError: true,
-        };
+        return reject(
+          parsed.error.issues,
+          `Input validation error: Invalid arguments for tool ${name}: ${parsed.error.message}`,
+        );
+      }
+      if (this.config.strictToolArguments) {
+        const rejection = describeUnknownArguments(name, args, parsed.data);
+        if (rejection !== undefined) {
+          return reject(UNRECOGNIZED_KEYS_ISSUES, rejection);
+        }
       }
       parsedArgs = parsed.data;
     }
@@ -125,14 +158,15 @@ export class InProcessConnection implements McpConnection {
       signal: new AbortController().signal,
       requestId: "in-process",
       sendNotification: async () => {},
-      sendRequest: async () => ({}) as any,
+      sendRequest: async <U>() => ({}) as U,
+      ...pickCallerRequestScope(context),
     };
 
     const run = async (sessionValues: object) =>
       // Re-enter the store with the merged values so a chain made from inside
       // this handler sees them, not an outer store that may differ.
       (await runWithRequestContext({ ...sessionValues, ...carried }, () =>
-        match.tool.handler(parsedArgs as any, extra as any),
+        match.tool.handler(parsedArgs, extra),
       )) as {
         content: Array<{ type: string; text?: string }>;
         structuredContent?: unknown;
@@ -206,12 +240,35 @@ export class InProcessConnection implements McpConnection {
       enabledTools: this.filterConfig?.tools ?? [],
       enabledCollections: this.filterConfig?.toolCollections ?? [],
       enabledSlices: this.filterConfig?.slices ?? [],
+      disabledSlices: this.filterConfig?.excludeSlices ?? [],
+      readOnly: this.filterConfig?.readOnly ?? false,
     };
   }
 }
 
+type CallerRequestScope = Partial<
+  Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "requestId" | "sendRequest" | "sendNotification">
+>;
+
+/**
+ * The caller's request id and its request/notification senders, when the
+ * caller is a tool call. Each is taken only when it has the right type, so a
+ * plain context object (or none) leaves the in-process defaults in place.
+ */
+function pickCallerRequestScope(context: unknown): CallerRequestScope {
+  if (typeof context !== "object" || context === null) return {};
+  const { requestId, sendRequest, sendNotification } = context as Record<string, unknown>;
+  const scope: CallerRequestScope = {};
+  if (typeof requestId === "string" || typeof requestId === "number") scope.requestId = requestId;
+  if (typeof sendRequest === "function") scope.sendRequest = sendRequest as CallerRequestScope["sendRequest"];
+  if (typeof sendNotification === "function") {
+    scope.sendNotification = sendNotification as CallerRequestScope["sendNotification"];
+  }
+  return scope;
+}
+
 /** A tool's input schema, honouring the deprecated `schema` alias. */
-function inputSchemaOf(tool: ToolDefinition<any, any, any>): unknown {
+function inputSchemaOf(tool: AnyToolDefinition): unknown {
   return tool.inputSchema ?? tool.schema;
 }
 

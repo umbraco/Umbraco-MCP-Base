@@ -17,11 +17,11 @@ function jsonResponse(status: number, body: unknown): Response {
 
 beforeEach(() => {
   mockFetch.mockReset();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
 });
 
 afterEach(() => {
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 describe("base URL trailing slash normalization", () => {

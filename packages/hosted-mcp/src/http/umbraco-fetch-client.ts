@@ -334,7 +334,7 @@ export function createUmbracoFetchClient(config: UmbracoFetchClientConfig): Umbr
         const env = config.refreshContext.env;
         logAuth(
           env,
-          `401 on ${requestConfig.method} ${requestConfig.url} — attempting refresh (key=${config.refreshContext.tokenKey})`
+          `401 on ${requestConfig.method} ${requestConfig.url} — attempting refresh (login=${await tokenLogRef(config.refreshContext.tokenKey)})`
         );
         const result = await refresh();
 
@@ -395,11 +395,10 @@ export function createUmbracoFetchClient(config: UmbracoFetchClientConfig): Umbr
 
     // Without returnFullResponse, check status and throw or return data
     if (!options?.validateStatus && resp.status >= 400) {
-      const error = new Error(
-        `Request failed with status ${resp.status}: ${resp.statusText}`
+      throw Object.assign(
+        new Error(`Request failed with status ${resp.status}: ${resp.statusText}`),
+        { response: { status: resp.status, data } },
       );
-      (error as any).response = { status: resp.status, data };
-      throw error;
     }
 
     return data;
@@ -436,7 +435,7 @@ export function createUmbracoFetchClient(config: UmbracoFetchClientConfig): Umbr
       } else {
         logAuth(
           config.refreshContext.env,
-          `getSessionAuth token expired or near expiry — refreshing up front (key=${config.refreshContext.tokenKey})`
+          `getSessionAuth token expired or near expiry — refreshing up front (login=${await tokenLogRef(config.refreshContext.tokenKey)})`
         );
         const result = await refresh();
         if (!result.ok) {
@@ -450,7 +449,7 @@ export function createUmbracoFetchClient(config: UmbracoFetchClientConfig): Umbr
           }
           logAuth(
             config.refreshContext.env,
-            `getSessionAuth pre-emptive refresh failed (${result.reason}) — returning the still-valid current token (key=${config.refreshContext.tokenKey})`
+            `getSessionAuth pre-emptive refresh failed (${result.reason}) — returning the still-valid current token (login=${await tokenLogRef(config.refreshContext.tokenKey)})`
           );
         }
       }

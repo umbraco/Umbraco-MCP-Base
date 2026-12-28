@@ -5,6 +5,9 @@ import {
   createUmbracoFetchClient,
 } from "../umbraco-fetch-client.js";
 
+// What the client resolves to with `returnFullResponse: true`
+type FullResponse = { status: number; data: unknown };
+
 const mockFetch = jest.fn<typeof fetch>();
 const originalFetch = globalThis.fetch;
 
@@ -24,11 +27,11 @@ function response(status: number, body: unknown, contentType: string): Response 
 
 beforeEach(() => {
   mockFetch.mockReset();
-  (globalThis as any).fetch = mockFetch;
+  globalThis.fetch = mockFetch;
 });
 
 afterEach(() => {
-  (globalThis as any).fetch = originalFetch;
+  globalThis.fetch = originalFetch;
 });
 
 // Regression for #143: Umbraco 18 returns Management API error bodies as
@@ -53,7 +56,7 @@ describe("content-type response parsing", () => {
 
       initializeUmbracoFetch({ baseUrl: "https://localhost:44391", clientId: "cid", clientSecret: "sec" });
 
-      const result: any = await UmbracoManagementClient(
+      const result = await UmbracoManagementClient<FullResponse>(
         { method: "delete", url: "/umbraco/management/api/v1/data-type/folder/x" },
         { returnFullResponse: true }
       );
@@ -74,7 +77,7 @@ describe("content-type response parsing", () => {
       const { initialize, mutator } = createUmbracoFetchClient();
       initialize({ baseUrl: "https://localhost:44391", clientId: "cid", clientSecret: "sec" });
 
-      const result: any = await mutator(
+      const result = await mutator<FullResponse>(
         { method: "delete", url: "/umbraco/management/api/v1/data-type/folder/x" },
         { returnFullResponse: true }
       );
@@ -91,7 +94,7 @@ describe("content-type response parsing", () => {
       const { initialize, mutator } = createUmbracoFetchClient();
       initialize({ baseUrl: "https://localhost:44391", clientId: "cid", clientSecret: "sec" });
 
-      const result: any = await mutator(
+      const result = await mutator<FullResponse>(
         { method: "get", url: "/umbraco/management/api/v1/item" },
         { returnFullResponse: true }
       );

@@ -5,6 +5,7 @@
 import {
   setupTestEnvironment,
   createMockRequestHandlerExtra,
+  validateToolResponse,
   ExampleBuilder,
   ExampleTestHelper,
 } from "./setup.js";
@@ -40,10 +41,10 @@ describe("search-examples", () => {
       context
     );
 
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(searchExamplesTool, result);
     expect(content.items.length).toBeGreaterThanOrEqual(2);
-    expect(content.items.some((i: any) => i.name.includes("Alpha"))).toBe(true);
-    expect(content.items.some((i: any) => i.name.includes("Beta"))).toBe(true);
+    expect(content.items.some((i) => i.name.includes("Alpha"))).toBe(true);
+    expect(content.items.some((i) => i.name.includes("Beta"))).toBe(true);
   });
 
   it("should find items by description", async () => {
@@ -54,7 +55,7 @@ describe("search-examples", () => {
       context
     );
 
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(searchExamplesTool, result);
     expect(content.items.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -66,7 +67,7 @@ describe("search-examples", () => {
       context
     );
 
-    const content = result.structuredContent as any;
+    const content = validateToolResponse(searchExamplesTool, result);
     expect(content.items.length).toBe(0);
   });
 });

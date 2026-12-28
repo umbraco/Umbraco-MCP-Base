@@ -25,6 +25,15 @@ export {
 } from "./mock-handler.js";
 
 export {
+  NON_RFC_UMBRACO_KEYS,
+  findUuidFieldsRejectingUmbracoKeys,
+  expectToolSchemasAcceptUmbracoKeys,
+  type UmbracoKeySchemaOffender,
+  type UmbracoKeySchemaReport,
+  type ExpectToolSchemasAcceptUmbracoKeysOptions,
+} from "./umbraco-key-schemas.js";
+
+export {
   setupElicitationMock,
   type ElicitationMock,
 } from "./elicitation-mock.js";

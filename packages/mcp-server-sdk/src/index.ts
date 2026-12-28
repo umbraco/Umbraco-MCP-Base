@@ -87,6 +87,14 @@ export {
   DRY_RUN_INTERCEPTS,
 } from "./helpers/dry-run.js";
 
+// Empty output schema for void tools
+export {
+  emptyOutputSchema,
+  emptyOutputShape,
+  withEmptyOutput,
+  type EmptyOutputShape,
+} from "./helpers/empty-output.js";
+
 // Server Reference (for tools that need elicitation)
 export {
   setServerRef,
@@ -97,6 +105,11 @@ export {
 // Strict JSON Schema (draft 2020-12) tool schemas — works around an
 // upstream @modelcontextprotocol/sdk bug that always advertises draft-7
 export { useDraft202012ToolSchemas } from "./helpers/strict-json-schema-tools.js";
+// Opt-in: reject tool calls with argument keys the input schema doesn't declare
+export { useStrictToolArguments } from "./helpers/strict-tool-arguments.js";
+// Telemetry for calls the MCP SDK rejects against a tool's input schema before
+// any decorator runs — call it next to useDraft202012ToolSchemas
+export { useInputValidationTelemetry } from "./telemetry/input-validation-telemetry.js";
 export { toolCallExtraIndex } from "./helpers/tool-call-params.js";
 
 // Elicitation Helpers
@@ -321,12 +334,14 @@ export {
 
 export {
   runStartupVersionCheck,
+  prepareStartupVersionCheck,
   resolveExpectedUmbracoMajor,
   withVersionCheckDeadline,
   DEFAULT_VERSION_CHECK_TIMEOUT_MS,
   PARENT_CHECKED_MAJOR_ENV,
   chainedVersionCheckEnv,
   type StartupVersionCheckOptions,
+  type PreparedStartupVersionCheck,
 } from "./version-check/startup-version-check.js";
 
 // ============================================================================

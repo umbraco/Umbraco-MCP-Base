@@ -99,6 +99,36 @@ describe("resolveChainedFilter", () => {
         allowedTools({}, { chainedModeSelections: { demo: ["content", "media"] }, chainedCollectionSelections: { demo: ["media"] } })
       ).toEqual(["get-media", "list-media"]);
     });
+
+    // Cloud site routing stores the site on every sign-in, with or without
+    // consent tool selection (Umbraco-CMS-MCP-Editor#485).
+    const routingOnly: ConsentChoices = { siteId: "site-a", callbackId: "site-a", region: "euwest01" };
+
+    it("site routing alone is not a selection: the admin's modes apply on their own", () => {
+      expect(allowedTools(admin, routingOnly)).toEqual(["get-document", "delete-document"]);
+    });
+
+    it("site routing alone, with no admin modes, restricts nothing", () => {
+      expect(resolveChainedFilter({}, routingOnly, server)).toBeUndefined();
+      expect(allowedTools({}, routingOnly)).toEqual(everything);
+    });
+
+    it("read-only or slices alone are not a selection of collections", () => {
+      expect(resolveChainedFilter({}, { ...routingOnly, readOnly: true }, server)).toEqual({ readOnly: true });
+      expect(allowedTools(admin, { ...routingOnly, selectedSlices: ["read"] })).toEqual(["get-document"]);
+    });
+
+    it("a selection alongside site routing still applies", () => {
+      expect(allowedTools({}, { ...routingOnly, chainedModeSelections: { demo: ["media"] } })).toEqual([
+        "get-media",
+        "list-media",
+      ]);
+      expect(allowedTools({}, { ...routingOnly, selectedModes: ["some-main-server-mode"] })).toEqual([]);
+    });
+
+    it("collections deselected on this server, with no modes ticked, are still a selection", () => {
+      expect(allowedTools({}, { ...routingOnly, chainedCollectionSelections: { demo: [] } })).toEqual([]);
+    });
   });
 
   describe("slices", () => {

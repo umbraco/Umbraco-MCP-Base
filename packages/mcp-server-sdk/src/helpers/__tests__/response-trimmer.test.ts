@@ -72,7 +72,7 @@ describe("summarizeDeepResponse", () => {
         },
       },
     };
-    const result = summarizeDeepResponse(data, { maxDepth: 3 }) as any;
+    const result = summarizeDeepResponse(data, { maxDepth: 3 }) as { level1: { level2: { level3: string } } };
     expect(typeof result.level1.level2.level3).toBe("string");
     expect(result.level1.level2.level3).toContain("Object");
     expect(result.level1.level2.level3).toContain("2 keys");
@@ -86,7 +86,7 @@ describe("summarizeDeepResponse", () => {
         },
       },
     };
-    const result = summarizeDeepResponse(data, { maxDepth: 3 }) as any;
+    const result = summarizeDeepResponse(data, { maxDepth: 3 }) as { level1: { level2: { items: string } } };
     expect(typeof result.level1.level2.items).toBe("string");
     expect(result.level1.level2.items).toContain("Array");
     expect(result.level1.level2.items).toContain("3 items");
@@ -105,7 +105,7 @@ describe("summarizeDeepResponse", () => {
 
   it("should use default maxDepth of 3", () => {
     const data = { a: { b: { c: { d: "deep" } } } };
-    const result = summarizeDeepResponse(data) as any;
+    const result = summarizeDeepResponse(data) as { a: { b: { c: string } } };
     expect(typeof result.a.b.c).toBe("string");
   });
 });

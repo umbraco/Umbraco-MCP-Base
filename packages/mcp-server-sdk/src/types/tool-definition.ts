@@ -79,6 +79,9 @@ export const allBaseSliceNames: readonly string[] = [...baseSliceNames, 'other']
 export interface ToolDefinition<
   InputArgs extends undefined | ZodRawShape = undefined,
   OutputArgs extends undefined | ZodRawShape | ZodType = undefined,
+  // Public default: a collection typed against its own user model must stay
+  // assignable where the user type isn't known, which `unknown` would break.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   TUser = any
 > {
   /** Unique tool name */
@@ -131,3 +134,12 @@ export interface ToolDefinition<
    */
   _meta?: Record<string, unknown>;
 }
+
+/**
+ * A tool with any input and output schema, for code that handles tools
+ * generically (registration, introspection, filtering). `any` is required:
+ * a tool's handler takes its own parsed input, so no `unknown`-based form of
+ * `ToolDefinition` accepts every tool. Internal; not exported from the package.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyToolDefinition<TUser = any> = ToolDefinition<any, any, TUser>;

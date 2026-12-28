@@ -27,10 +27,10 @@ import {
   clearServerRef,
   confirmAction,
   type ToolCollectionExport,
-  type ToolDefinition,
 } from "@umbraco-cms/mcp-server-sdk";
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { AuthProps } from "../../types/auth.js";
+import type { TestTool } from "./tool-harness.js";
 
 // ============================================================================
 // One fetch client per session, keyed by the session's KV token key
@@ -94,7 +94,7 @@ const elicitedBy: string[] = [];
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 
-const tool = (name: string, handler: () => Promise<unknown>): ToolDefinition<any, any> => ({
+const tool = (name: string, handler: () => Promise<unknown>): TestTool => ({
   name,
   description: name,
   slices: ["read"],
@@ -364,7 +364,7 @@ describe("createPerRequestServer keeps per-session state per session", () => {
   it("a hosted path outside the session store fails loudly", async () => {
     // Registered directly on the server, not through the wrapped registration.
     serverA.registerTool("direct", { description: "direct" }, async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify({ via: (getServerRef() as any).__session }) }],
+      content: [{ type: "text" as const, text: JSON.stringify({ via: (getServerRef() as unknown as { __session: string }).__session }) }],
     }));
     await expect(call(serverA, "direct")).rejects.toThrow("outside a request context");
     expect(() => getApiClient()).toThrow("outside a request context");
@@ -375,11 +375,11 @@ describe("createPerRequestServer keeps per-session state per session", () => {
   it("never reads module slots that belong to no session, even when they are filled", async () => {
     const stray = jest.fn(async () => ({ via: "stray-module-slot" }));
     configureApiClient(() => ({ who: stray }));
-    setCustomTransport(stray as any);
-    setServerRef({ __session: "stray" } as any);
+    setCustomTransport(stray as unknown as Parameters<typeof setCustomTransport>[0]);
+    setServerRef({ __session: "stray" } as unknown as Parameters<typeof setServerRef>[0]);
     try {
       serverA.registerTool("direct-stray", { description: "direct" }, async () => ({
-        content: [{ type: "text" as const, text: JSON.stringify({ via: (getServerRef() as any).__session }) }],
+        content: [{ type: "text" as const, text: JSON.stringify({ via: (getServerRef() as unknown as { __session: string }).__session }) }],
       }));
       await expect(call(serverA, "direct-stray")).rejects.toThrow("outside a request context");
       expect(() => getApiClient()).toThrow("outside a request context");
@@ -388,15 +388,15 @@ describe("createPerRequestServer keeps per-session state per session", () => {
       );
       expect(stray).not.toHaveBeenCalled();
     } finally {
-      setCustomTransport(null as any);
-      configureApiClient(null as any);
+      setCustomTransport(null);
+      configureApiClient(null as unknown as Parameters<typeof configureApiClient>[0]);
       clearServerRef();
     }
   });
 
   it("server start-up fails when the request store cannot be created", async () => {
     const original = process.getBuiltinModule;
-    (process as any).getBuiltinModule = () => undefined;
+    process.getBuiltinModule = (() => undefined) as unknown as typeof process.getBuiltinModule;
     try {
       await jest.isolateModulesAsync(async () => {
         const { createPerRequestServer } = await import("../create-server.js");
@@ -405,7 +405,7 @@ describe("createPerRequestServer keeps per-session state per session", () => {
         );
       });
     } finally {
-      (process as any).getBuiltinModule = original;
+      process.getBuiltinModule = original;
     }
   });
 
@@ -417,7 +417,7 @@ describe("createPerRequestServer keeps per-session state per session", () => {
           {
             type: "text" as const,
             text: JSON.stringify({
-              server: (getServerRef() as any).__session,
+              server: (getServerRef() as unknown as { __session: string }).__session,
               transport: await UmbracoManagementClient({ url: "/who", method: "GET" }),
               client: await getApiClient<{ who: () => Promise<unknown> }>().who(),
               auth: await getSessionUmbracoAuth(),

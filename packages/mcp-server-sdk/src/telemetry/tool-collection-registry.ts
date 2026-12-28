@@ -48,3 +48,29 @@ export function getToolCollection(toolName: string): string | undefined {
 export function clearToolCollections(): void {
   toolCollections.clear();
 }
+
+/**
+ * Tool → slices, recorded by `withTelemetry` when it decorates a tool.
+ *
+ * `withTelemetry` reads slices straight off the tool it wraps, but an
+ * input-schema rejection is detected by the MCP SDK before the decorated
+ * handler runs, from a registered-tool entry that doesn't carry them. This
+ * lets `useInputValidationTelemetry` put the same `umbraco.mcp.slices` value
+ * on that span. Static configuration, like the collection mapping above.
+ * Internal: not exported from the package.
+ */
+const toolSlices = new Map<string, readonly string[]>();
+
+/** Records a tool's slices. Last write wins. */
+export function recordToolSlices(toolName: string, slices: readonly string[] | undefined): void {
+  if (slices?.length) {
+    toolSlices.set(toolName, [...slices]);
+  } else {
+    toolSlices.delete(toolName);
+  }
+}
+
+/** The slices recorded for a tool, or `undefined` if none were. */
+export function getToolSlices(toolName: string): readonly string[] | undefined {
+  return toolSlices.get(toolName);
+}

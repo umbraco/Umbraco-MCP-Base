@@ -7,16 +7,18 @@
 
 import { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ZodRawShape, ZodType } from "zod";
-import { ToolDefinition, ToolAnnotations } from "../types/tool-definition.js";
+import { ToolDefinition, ToolAnnotations, type AnyToolDefinition } from "../types/tool-definition.js";
 import { createToolResultError } from "./tool-result.js";
 import { UmbracoApiError } from "./api-call-helpers.js";
 import { ToolValidationError } from "./tool-validation-error.js";
 import { ConfirmationTimeoutError } from "./elicitation.js";
 import { withInputSanitization } from "./input-sanitizer.js";
 import { withDryRun } from "./dry-run.js";
+import { withEmptyOutput } from "./empty-output.js";
 import { withCursorPagination, type CursorPaginatedArgs } from "./cursor-pagination.js";
 import { withTelemetry } from "../telemetry/with-telemetry.js";
 import { toJsonSchema } from "./strict-json-schema-tools.js";
+import type { ToolCallbackFn } from "./tool-call-params.js";
 
 // Re-export everything from split modules for convenience
 export {
@@ -42,6 +44,9 @@ export {
   type ClientProvider,
 } from "./api-call-helpers.js";
 
+/** An HTTP error from the fetch clients, which attach the failed response. */
+type ErrorWithResponse = Error & { response?: { status?: number; data?: unknown } };
+
 /**
  * Logs a failed tool call to stderr. Umbraco error bodies (`problemDetails`,
  * `response.data`, and the `detail` used as the error message) can echo
@@ -58,7 +63,7 @@ function logToolError(toolName: string, error: unknown): void {
   const status =
     error instanceof UmbracoApiError
       ? error.problemDetails.status
-      : (error as any)?.response?.status;
+      : (error as ErrorWithResponse | undefined)?.response?.status;
   if (error instanceof UmbracoApiError || status !== undefined) {
     console.error(`Error in tool ${toolName}: ${(error as Error).name}${status !== undefined ? ` (HTTP ${status})` : ""}`);
   } else {
@@ -78,7 +83,7 @@ function logToolError(toolName: string, error: unknown): void {
  * checked here; `useDraft202012ToolSchemas` leaves such a tool out of
  * `tools/list` instead of failing the whole listing.
  */
-function assertSchemasConvertible(tool: ToolDefinition<any, any>): void {
+function assertSchemasConvertible(tool: AnyToolDefinition): void {
   for (const [kind, schema, io] of [
     ["inputSchema", tool.inputSchema, "input"],
     ["outputSchema", tool.outputSchema, "output"],
@@ -103,7 +108,7 @@ function assertSchemasConvertible(tool: ToolDefinition<any, any>): void {
           }
         }
       }
-      throw new Error(`Tool "${tool.name}": ${kind}${field} cannot be converted to JSON Schema: ${message}`);
+      throw new Error(`Tool "${tool.name}": ${kind}${field} cannot be converted to JSON Schema: ${message}`, { cause: error });
     }
   }
 }
@@ -127,7 +132,7 @@ export function withErrorHandling<Args extends undefined | ZodRawShape, OutputAr
 
   return {
     ...tool,
-    handler: (async (...params: any[]) => {
+    handler: (async (...params: unknown[]) => {
       try {
         // Forward exactly what was received: the MCP SDK calls a tool
         // callback as `(args, extra)` when it declares an `inputSchema` and
@@ -138,7 +143,7 @@ export function withErrorHandling<Args extends undefined | ZodRawShape, OutputAr
         // dropping `context` (and with it `mcp.session.id` and the
         // request-scoped telemetry carrier) for exactly the tools that
         // declare no input.
-        return await (originalHandler as (...a: any[]) => any)(...params);
+        return await (originalHandler as ToolCallbackFn)(...params);
       } catch (error) {
         logToolError(tool.name, error);
 
@@ -162,8 +167,8 @@ export function withErrorHandling<Args extends undefined | ZodRawShape, OutputAr
           });
         }
         // HTTP error with response data attached (network succeeded but got error response)
-        else if (error instanceof Error && (error as any).response?.data) {
-          errorResult = createToolResultError((error as any).response.data);
+        else if (error instanceof Error && (error as ErrorWithResponse).response?.data) {
+          errorResult = createToolResultError((error as ErrorWithResponse).response!.data);
         }
         // Standard Error - convert to ProblemDetails format
         else if (error instanceof Error) {
@@ -238,7 +243,7 @@ export function withPreExecutionCheck<Args extends undefined | ZodRawShape, Outp
 
   return {
     ...tool,
-    handler: (async (...params: any[]) => {
+    handler: (async (...params: unknown[]) => {
       // Check if there's a pre-execution hook and if it blocks
       if (preExecutionHook) {
         const result = preExecutionHook();
@@ -261,7 +266,7 @@ export function withPreExecutionCheck<Args extends undefined | ZodRawShape, Outp
       // read args/context itself, and hard-destructuring `(args, context)`
       // would silently drop `context` for a schema-less tool (see
       // helpers/tool-call-params.ts).
-      return await (originalHandler as (...a: any[]) => any)(...params);
+      return await (originalHandler as ToolCallbackFn)(...params);
     }) as ToolCallback<Args>,
   };
 }
@@ -289,7 +294,7 @@ export function compose<Args extends undefined | ZodRawShape, OutputArgs extends
  * @param tool - The tool definition
  * @returns Complete annotations object with defaults applied
  */
-export function createToolAnnotations(tool: ToolDefinition<any, any>): ToolAnnotations {
+export function createToolAnnotations(tool: AnyToolDefinition): ToolAnnotations {
   // Tool annotations only contain explicit true values
   const toolAnnotations = tool.annotations || {};
 
@@ -304,7 +309,7 @@ export function createToolAnnotations(tool: ToolDefinition<any, any>): ToolAnnot
 
 /**
  * Standard decorator composition for all tools.
- * Applies: withErrorHandling → withTelemetry → withCursorPagination → withInputSanitization → withDryRun → withPreExecutionCheck → handler
+ * Applies: withErrorHandling → withTelemetry → withCursorPagination → withInputSanitization → withDryRun → withPreExecutionCheck → withEmptyOutput → handler
  *
  * Cursor pagination is applied after the inner decorators but before error handling,
  * so cursor decode errors are caught. Only affects tools with skip/take in their
@@ -324,15 +329,19 @@ export function withStandardDecorators<Args extends undefined | ZodRawShape, Out
   // which compose() can't express since it requires uniform types throughout.
   //
   // Execution order (innermost → outermost):
-  //   1. preExecutionCheck → 2. dryRun → 3. inputSanitization → 4. cursorPagination
-  //   → 5. telemetry → 6. errorHandling
+  //   1. emptyOutput → 2. preExecutionCheck → 3. dryRun → 4. inputSanitization
+  //   → 5. cursorPagination → 6. telemetry → 7. errorHandling
+  //
+  // withEmptyOutput wraps the handler directly, so it only touches the
+  // handler's own result (never a dry-run preview or a blocked-call error),
+  // and only for a tool whose outputSchema is empty.
   //
   // Telemetry sits directly inside error handling on purpose: withErrorHandling
   // converts thrown errors into tool results, so telemetry placed outside it
   // would record every failure as a success. Inside, failures arrive as
   // exceptions and get classified. It also stays outside withDryRun, so a
   // dry-run call is still counted — tagged as one rather than dropped.
-  const decorated = compose<Args, OutputArgs>(withInputSanitization, withDryRun, withPreExecutionCheck)(tool);
+  const decorated = compose<Args, OutputArgs>(withInputSanitization, withDryRun, withPreExecutionCheck, withEmptyOutput)(tool);
   const paginated = withCursorPagination(decorated);
   const instrumented = withTelemetry(paginated);
   return withErrorHandling(instrumented);

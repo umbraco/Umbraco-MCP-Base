@@ -8,6 +8,5 @@
  */
 export function sanitizeForLog(value: unknown): string {
   if (value === null || value === undefined) return "<none>";
-  // eslint-disable-next-line no-control-regex
   return String(value).replace(/[\x00-\x1F\x7F]/g, "?");
 }

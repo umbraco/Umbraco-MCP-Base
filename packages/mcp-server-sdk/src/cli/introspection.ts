@@ -6,7 +6,7 @@
  * for command-line use (--list-tools, --describe-tool).
  */
 
-import { ToolDefinition } from "../types/tool-definition.js";
+import type { AnyToolDefinition } from "../types/tool-definition.js";
 import { toJsonSchema } from "../helpers/strict-json-schema-tools.js";
 
 /**
@@ -26,7 +26,7 @@ export interface ToolSummary {
  * Uses Zod's own converter; types JSON Schema cannot represent (e.g. z.date())
  * become `{}` instead of throwing.
  */
-export function toolToJsonSchema(tool: ToolDefinition<any, any>): Record<string, unknown> {
+export function toolToJsonSchema(tool: AnyToolDefinition): Record<string, unknown> {
   // Same conversion as ListTools (accepts raw shapes and classic or Mini Zod
   // schemas), but unrepresentable types become {} instead of throwing.
   return (
@@ -37,7 +37,7 @@ export function toolToJsonSchema(tool: ToolDefinition<any, any>): Record<string,
 /**
  * Convert a tool definition into a structured summary for table display.
  */
-export function toolToSummary(tool: ToolDefinition<any, any>, collectionName: string): ToolSummary {
+export function toolToSummary(tool: AnyToolDefinition, collectionName: string): ToolSummary {
   return {
     name: tool.name,
     collection: collectionName,

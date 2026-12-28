@@ -13,14 +13,14 @@ import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals
 import type { HostedMcpEnv } from "../../types/env.js";
 import type { AuthProps } from "../../types/auth.js";
 
-const mockRefresh = jest.fn<any>();
+const mockRefresh = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockFetch = jest.fn<typeof fetch>();
 
 const actualTokenStorage = await import("../../auth/token-storage.js");
 jest.unstable_mockModule("../../auth/token-storage.js", () => ({
   ...actualTokenStorage,
   refreshUmbracoToken: mockRefresh,
-  getStoredUmbracoToken: jest.fn<any>().mockResolvedValue({
+  getStoredUmbracoToken: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({
     tokens: { access_token: "expired-token", refresh_token: "refresh-1", expires_at: Date.now() - 1000 },
   }),
 }));
@@ -53,7 +53,7 @@ describe("createPerRequestServer with an expired token and the version check off
   beforeEach(() => {
     mockRefresh.mockReset();
     mockFetch.mockReset();
-    (globalThis as any).fetch = mockFetch;
+    globalThis.fetch = mockFetch;
     logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
     errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
   });

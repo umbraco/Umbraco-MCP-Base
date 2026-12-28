@@ -154,7 +154,6 @@ describe('Mode Expander', () => {
 
       it('should deduplicate collections when modes overlap', () => {
         // content-modeling includes media, so adding media explicitly shouldn't duplicate
-        const contentModelingResult = expandModesToCollections(['content-modeling'], allModes);
         const combinedResult = expandModesToCollections(['content-modeling', 'media'], allModes);
 
         // content-modeling has: document-type, data-type, media-type (3)

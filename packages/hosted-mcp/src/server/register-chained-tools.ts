@@ -8,12 +8,13 @@
  * Replaces ~60 lines of boilerplate that was duplicated in every worker.ts.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   createMcpClientManager,
   discoverProxiedTools,
   createProxyHandler,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   jsonSchemaObjectToZodObject,
   runWithRequestContext,
   UMBRACO_VERSION_CONTEXT_KEY,
@@ -24,7 +25,9 @@ import type { AuthProps } from "../types/auth.js";
 import type { ChainedServerConsentConfig } from "./worker-entry.js";
 import { createFetchClientFromKV } from "../http/umbraco-fetch-client.js";
 import { loadWorkerConfig } from "../config/worker-config.js";
+import { isRouterSession } from "../auth/login-store.js";
 import { resolveChainedFilter } from "./chained-filter.js";
+import { fetchCurrentUser } from "./current-user.js";
 import {
   getServerSessionContext,
   getServerAdminConfig,
@@ -45,6 +48,13 @@ export interface RegisterChainedToolsOptions {
   chainedServer: ChainedServerConsentConfig & {
     /** Factory for the chained server's API client (e.g., `() => CmsClient.getClient()`) */
     clientFactory?: () => unknown;
+    /**
+     * Reject a call to a chained tool that has an argument key the tool's
+     * input schema doesn't declare, instead of dropping the key and running
+     * the tool. See `McpInProcessServerConfig.strictToolArguments`.
+     * @default false
+     */
+    strictToolArguments?: boolean;
   };
   /**
    * Whether to fetch the current user for per-user tool filtering.
@@ -69,28 +79,36 @@ export interface RegisterChainedToolsOptions {
  *
  * Wrapped in try/catch — logs errors but doesn't crash the main server.
  *
- * @returns Number of proxied tools registered (0 on error or no tools)
+ * Registers nothing for a session started through a router host
+ * (`props.viaRouter`, see `auth/login-store.ts`). Behind a router the CMS
+ * editor Worker already serves the CMS tools, so a product Worker that also
+ * chained them would list every CMS tool twice. Called on its own address,
+ * the same Worker still chains them.
+ *
+ * @returns Number of proxied tools registered (0 on error, no tools, or a router session)
  */
 export async function registerChainedTools(
   options: RegisterChainedToolsOptions,
 ): Promise<number> {
   const { server, env, props, chainedServer, fetchUser = true } = options;
 
+  if (isRouterSession(props)) {
+    console.log(`[mcp-hosted] router session: not chaining ${chainedServer.name} tools`);
+    return 0;
+  }
+
+  // Only sessions on the Worker's own address get here, so `env` already has
+  // the right login store (the Worker's own).
   try {
-    // Fetch the real authenticated user for chained tool filtering
+    // Fetch the real authenticated user for chained tool filtering. When the
+    // user can't be fetched, tools see a user with no sections or groups (as
+    // on the main server), so tools that gate on permissions stay hidden.
     let currentUser: Record<string, unknown> = {};
     if (fetchUser) {
       const fetchClient = await createFetchClientFromKV(env, props.umbracoTokenKey);
-      if (fetchClient) {
-        try {
-          currentUser = ((await fetchClient({
-            url: "/umbraco/management/api/v1/user/current",
-            method: "GET",
-          })) ?? {}) as Record<string, unknown>;
-        } catch {
-          // If user fetch fails, tools will be unfiltered
-        }
-      }
+      currentUser = fetchClient
+        ? await fetchCurrentUser(fetchClient)
+        : { allowedSections: [], userGroupIds: [] };
     }
 
     // The admin boundary for this session: env config plus the resolved
@@ -103,7 +121,7 @@ export async function registerChainedTools(
         getServerAdminConfig(server) ?? loadWorkerConfig(env),
         props.consentChoices,
         chainedServer,
-      ) as any,
+      ),
     });
 
     manager.registerServer({
@@ -116,6 +134,7 @@ export async function registerChainedTools(
       proxyTools: true,
       user: currentUser,
       clientFactory: chainedServer.clientFactory,
+      strictToolArguments: chainedServer.strictToolArguments,
     });
 
     // The session's per-request store values `createPerRequestServer` built
@@ -151,7 +170,7 @@ export async function registerChainedTools(
           // requires the MCP SDK to support raw JSON Schema for outputSchema,
           // or tools to define Zod outputSchema directly.
         },
-        withRequestSessionContext(handler, session) as any,
+        withRequestSessionContext(handler, session) as ToolCallback<ReturnType<typeof jsonSchemaObjectToZodObject>>,
       );
     }
 
@@ -161,6 +180,11 @@ export async function registerChainedTools(
     // didn't exist yet), but chained tools registered here bring the
     // total above zero. Safe to call more than once on the same server.
     useDraft202012ToolSchemas(server);
+    // Chained tools' arguments are checked against the Zod schema built
+    // above, by the MCP SDK, before the proxy runs. A no-op when
+    // `createPerRequestServer` already instrumented this server (with the
+    // request's tenant/region); covers a server it didn't build.
+    useInputValidationTelemetry(server);
 
     return proxiedTools.length;
   } catch (error) {

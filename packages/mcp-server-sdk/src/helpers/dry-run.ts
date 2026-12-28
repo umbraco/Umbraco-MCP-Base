@@ -12,7 +12,7 @@ import { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ZodRawShape, ZodType } from "zod";
 import { ToolDefinition } from "../types/tool-definition.js";
 import { createToolResult } from "./tool-result.js";
-import { resolveToolCallParams } from "./tool-call-params.js";
+import { resolveToolCallParams, type ToolCallbackFn } from "./tool-call-params.js";
 import { readBooleanEnv } from "./env.js";
 
 /**
@@ -75,9 +75,9 @@ export function withDryRun<
 
   const wrapped: ToolDefinition<Args, OutputArgs> = {
     ...tool,
-    handler: ((...params: any[]) => {
+    handler: ((...params: unknown[]) => {
       if (!isDryRunEnabled() || !intercepts) {
-        return originalHandler(...(params as [any, any]));
+        return (originalHandler as ToolCallbackFn)(...params);
       }
 
       // `args` is `undefined` (not `extra` mis-bound to it) for a schema-less

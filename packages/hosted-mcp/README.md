@@ -128,15 +128,18 @@ wrangler secret put UMBRACO_BASE_URL
 wrangler secret put UMBRACO_OAUTH_CLIENT_ID
 wrangler secret put UMBRACO_OAUTH_CLIENT_SECRET
 
-# Always required
-wrangler secret put COOKIE_ENCRYPTION_KEY  # openssl rand -hex 32
-
 # Optional — only if tracing is enabled and you want tenant/login-session attribution
 wrangler secret put TENANT_HASH_KEY        # openssl rand -hex 32
 
 # Optional — only if login-session needs to rotate independently of tenant
 wrangler secret put LOGIN_SESSION_HASH_KEY # openssl rand -hex 32
 ```
+
+`COOKIE_ENCRYPTION_KEY` is no longer read by this package. Existing deployments can leave the secret in place or remove it.
+
+#### Client registration
+
+Dynamic client registration (`/register`, or `/at/<alias>/register` under site routing) is open to any caller. The Worker limits each request to 16 KB and does not limit how often a caller can register. To limit the rate, do it in front of the Worker, for example with a Cloudflare WAF rate limiting rule on the registration paths. Cloudflare's Workers Rate Limiting binding is approximate and did not hold a limit at the volume a registration endpoint sees, so this package does not use it.
 
 `TENANT_HASH_KEY` keys the HMAC behind both the `umbraco.mcp.tenant` and
 `umbraco.mcp.login_session` span attributes — omitting it disables both, not
@@ -207,6 +210,31 @@ See [Architecture - Three-Tier Configuration](https://docs.umbraco.com/umbraco-i
 A single Worker can serve multiple Umbraco instances. All sites share a single MCP endpoint (`/`) — site selection happens during authorization via the consent screen's site picker.
 
 See [Multi-Site Deployments](https://docs.umbraco.com/umbraco-in-ai/mcp/base-mcp/hosted-mcp/multi-site) for setup instructions, route structure, and security details.
+
+### Behind a router
+
+A router Worker can give one address to several MCP Workers, for example one per Umbraco major. The router and the Workers behind it share one login store, while each Worker can keep its own address and store during the move. A login only works on the address it was issued for, so the request's host picks the store:
+
+```toml
+# The router's login store, shared by the router and every Worker behind it
+[[kv_namespaces]]
+binding = "OAUTH_KV_SHARED"
+id = "ROUTER_KV_NAMESPACE_ID"
+
+[vars]
+# Comma-separated router hostnames (as in URL.host)
+ROUTER_HOSTS = "cms.editor.mcp.example.com"
+```
+
+Requests on a `ROUTER_HOSTS` host use `OAUTH_KV_SHARED`, and every other request uses `OAUTH_KV`, so direct connectors keep working. The MCP session uses the same store as the request that started it, including for Umbraco token refreshes. A router host with no `OAUTH_KV_SHARED` binding gets a 500 rather than falling back to the Worker's own store. With `ROUTER_HOSTS` unset, nothing changes.
+
+Behind a router, `registerChainedTools` registers nothing: the router's CMS editor Worker already serves the CMS tools, so a product Worker that chained them too would list each one twice. The same Worker on its own address still chains them. To skip loading the chained server's collections as well, check `isRouterSession(this.props)` before loading them.
+
+This needs `createWorkerExport` and `createSiteRoutingApiHandler`: the first picks the store for the request, and the second tells the MCP session which store it is.
+
+### E2E testing helpers (MCP Inspector)
+
+`@umbraco-cms/mcp-hosted/testing` also exports Playwright helpers (`startInspector`, `connectInspector`, `getToolNames`, ...) that drive the MCP Inspector. `startInspector` runs `npx @modelcontextprotocol/inspector@1.0.1`; `SUPPORTED_INSPECTOR_VERSION` and `INSPECTOR_PACKAGE` expose the pin. 1.0.1 is the release the helpers are verified against: 2.x never prints its "up and running" line and 1.0.7 loses its proxy settings after the OAuth callback. Newer Inspector releases (1.0.7, 2.x) are not supported.
 
 ### Session isolation check
 

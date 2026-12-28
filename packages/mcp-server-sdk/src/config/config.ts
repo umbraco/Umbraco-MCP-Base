@@ -161,6 +161,7 @@ function logConfigField(
   if (value === undefined) return;
 
   const displayValue = formatValueForLog(value, field);
+  // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
   console.log(`- ${field.envVar}: ${displayValue} (source: ${source})`);
 }
 
@@ -229,8 +230,12 @@ async function getCliArgs(allFields: ConfigFieldDefinition[]): Promise<CliArgs> 
     // missed), fall back to env-vars-only rather than crashing.
     const yargsPath = "yargs";
     const helpersPath = "yargs/helpers";
+    // Untyped on purpose: the modules are resolved at runtime and their export
+    // shape differs between yargs majors (see below).
+    /* eslint-disable @typescript-eslint/no-explicit-any */
     let yargsModule: any;
     let helpersModule: any;
+    /* eslint-enable @typescript-eslint/no-explicit-any */
     try {
       yargsModule = await import(/* @vite-ignore */ yargsPath);
       helpersModule = await import(/* @vite-ignore */ helpersPath);
@@ -475,7 +480,9 @@ export async function getServerConfig(
 
   // Log configuration sources
   if (!bootstrapped && !isStdioMode) {
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log("\nUmbraco MCP Configuration:");
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log(`- ENV_FILE: ${envFilePath} (source: ${configSources.envFile})`);
 
     for (const field of allFields) {
@@ -483,6 +490,7 @@ export async function getServerConfig(
       logConfigField(result.value, result.source, field);
     }
 
+    // eslint-disable-next-line no-console -- config dump only runs outside stdio mode
     console.log(); // Empty line for better readability
   }
 

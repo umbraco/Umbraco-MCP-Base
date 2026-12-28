@@ -1,0 +1,158 @@
+# Reusable: smoke-test a published Umbraco MCP npm package.
+#
+# Each MCP repo calls this from a small, identical caller workflow (see
+# tests/published-smoke/README.md for the file to copy). This runs the package
+# the way a customer does: `npx -y <package>@<version>` over stdio. It checks
+# that the package starts, reports the right version, registers its tools,
+# and can do one read-only call against an Umbraco Cloud test site of the
+# matching major. That catches what the source-tree test suites can't: a broken
+# bundle or `bin`, a missing `files` entry, a dependency that breaks on install,
+# or a dist-tag pointing at the wrong major.
+#
+# What it tests depends on how the caller was triggered:
+#   workflow_run (release-tag completed): the version that push released, once
+#     it appears on npm. The npm publish runs in Azure DevOps after the GitHub
+#     release, so it waits for it (and fails if it never shows up). A push that
+#     released nothing is a no-op.
+#     (Not `on: release`: release-tag creates releases with GITHUB_TOKEN, and
+#     events made with GITHUB_TOKEN don't start other workflows.)
+#   schedule / workflow_dispatch: every lts-N / sts-N dist-tag, plus latest,
+#     plus rc/beta while it's ahead of latest.
+#
+# Test sites come from secrets, passed with `secrets: inherit`, one set per
+# Umbraco major:
+#   SMOKE_BASE_URL_<major>, SMOKE_CLIENT_ID_<major>, SMOKE_CLIENT_SECRET_<major>
+# (client credentials of an API user). A major without them SKIPs, and that
+# shows as a warning on the run.
+
+name: Smoke test published MCP (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: npm package to test, e.g. @umbraco-forms/mcp
+        type: string
+        required: true
+      probe-tool:
+        description: read-only listing tool with no required arguments, e.g. list-forms
+        type: string
+        required: true
+      min-tools:
+        description: fail if fewer tools are registered
+        type: number
+        default: 1
+      channels:
+        description: dist-tag channels for scheduled/manual runs (auto, latest, prerelease, lts-<N>, sts-<N>)
+        type: string
+        default: auto
+      wait-minutes:
+        description: how long an after-release run waits for the version to appear on npm
+        type: number
+        default: 45
+      base-ref:
+        description: Umbraco-MCP-Base ref to take the smoke runner from (for testing a branch)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke ${{ inputs.package }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Work out what to test
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "workflow_run" ]; then
+            echo "Triggered by $EVENT: testing the published dist-tags."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$RUN_CONCLUSION" != "success" ]; then
+            echo "release-tag finished with '$RUN_CONCLUSION': nothing to test." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION=$(gh api "repos/$REPO/contents/package.json?ref=$RUN_SHA" --jq .content | base64 -d | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).version)')
+
+          # release-tag tags `v<version>` on the pushed commit only when that
+          # version is new. An existing tag on an older commit means this push
+          # released nothing.
+          TAG_SHA=$(gh api "repos/$REPO/git/ref/tags/v$VERSION" --jq '.object.sha + " " + .object.type' 2>/dev/null || true)
+          if [ "${TAG_SHA#* }" = "tag" ]; then # annotated tag: follow it to the commit
+            TAG_SHA=$(gh api "repos/$REPO/git/tags/${TAG_SHA%% *}" --jq '.object.sha + " commit"')
+          fi
+          if [ "${TAG_SHA%% *}" != "$RUN_SHA" ]; then
+            echo "The push to $RUN_BRANCH ($RUN_SHA) did not release a new version (v$VERSION is not tagged on it): nothing to test." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "The push to $RUN_BRANCH released v$VERSION: testing that version."
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the smoke runner
+        if: steps.target.outputs.run == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: umbraco/Umbraco-MCP-Base
+          ref: ${{ inputs.base-ref }}
+          path: mcp-base
+          sparse-checkout: tests/published-smoke
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.target.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install the smoke runner
+        if: steps.target.outputs.run == 'true'
+        working-directory: mcp-base/tests/published-smoke
+        run: npm ci --no-audit --no-fund
+
+      - name: Smoke ${{ inputs.package }}
+        if: steps.target.outputs.run == 'true'
+        working-directory: mcp-base/tests/published-smoke
+        env:
+          PACKAGE: ${{ inputs.package }}
+          PROBE_TOOL: ${{ inputs.probe-tool }}
+          MIN_TOOLS: ${{ inputs.min-tools }}
+          CHANNELS: ${{ inputs.channels }}
+          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+          VERSION: ${{ steps.target.outputs.version }}
+          SMOKE_BASE_URL_17: ${{ secrets.SMOKE_BASE_URL_17 }}
+          SMOKE_CLIENT_ID_17: ${{ secrets.SMOKE_CLIENT_ID_17 }}
+          SMOKE_CLIENT_SECRET_17: ${{ secrets.SMOKE_CLIENT_SECRET_17 }}
+          SMOKE_BASE_URL_18: ${{ secrets.SMOKE_BASE_URL_18 }}
+          SMOKE_CLIENT_ID_18: ${{ secrets.SMOKE_CLIENT_ID_18 }}
+          SMOKE_CLIENT_SECRET_18: ${{ secrets.SMOKE_CLIENT_SECRET_18 }}
+          SMOKE_BASE_URL_19: ${{ secrets.SMOKE_BASE_URL_19 }}
+          SMOKE_CLIENT_ID_19: ${{ secrets.SMOKE_CLIENT_ID_19 }}
+          SMOKE_CLIENT_SECRET_19: ${{ secrets.SMOKE_CLIENT_SECRET_19 }}
+        run: |
+          set -euo pipefail
+          ARGS=(--package "$PACKAGE" --probe-tool "$PROBE_TOOL" --min-tools "$MIN_TOOLS")
+          if [ -n "$VERSION" ]; then
+            ARGS+=(--version "$VERSION" --wait-minutes "$WAIT_MINUTES")
+          else
+            ARGS+=(--channels "$CHANNELS")
+          fi
+          node src/run.mjs "${ARGS[@]}"

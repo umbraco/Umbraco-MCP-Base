@@ -128,7 +128,8 @@ describe("createSiteRoutingApiHandler — session binding", () => {
   it("leaves responses without a session id untouched", async () => {
     const original = new Response("plain", { status: 200 });
     const handler = createSiteRoutingApiHandler({ fetch: async () => original });
-    expect(await handler.fetch(mcpRequest(), env, ALICE)).toBe(original);
+    // A GET: an initialize POST's 200 is re-wrapped once its first chunk is read (#565).
+    expect(await handler.fetch(mcpRequest(undefined, "GET"), env, ALICE)).toBe(original);
   });
 
   it("refuses a session request that carries no sign-in to check it against", async () => {

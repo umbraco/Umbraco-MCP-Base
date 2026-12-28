@@ -102,10 +102,18 @@ export function toProblemDetails(
 }
 
 /**
+ * Default for the `TClient` type parameters below. `any` so a call such as
+ * `executeGetApiCall((client) => client.getItemById(id))` compiles without
+ * naming the generated client's type; pass `TClient` for a typed client.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type DefaultApiClient = any;
+
+/**
  * Function type for providing the API client instance.
  * Configure this once at startup with configureApiClient().
  */
-export type ClientProvider<TClient = any> = () => TClient;
+export type ClientProvider<TClient = DefaultApiClient> = () => TClient;
 
 // Store the configured client provider
 let clientProvider: ClientProvider | null = null;
@@ -160,7 +168,7 @@ export function getApiClient<TClient>(): TClient {
  * Function signature for API calls that return an HttpResponse.
  * Use with CAPTURE_RAW_HTTP_RESPONSE to get the full response object.
  */
-export type ApiCallFn<T = unknown, TClient = any> = (client: TClient) => Promise<HttpResponse<T>>;
+export type ApiCallFn<T = unknown, TClient = DefaultApiClient> = (client: TClient) => Promise<HttpResponse<T>>;
 
 /**
  * Options that configure the HTTP client to return the raw response object instead of just the data.
@@ -256,7 +264,7 @@ function isSuccessStatus(status: number, acceptedStatusCodes?: number[]): boolea
  * Error handling is centralized in the withErrorHandling decorator.
  * @internal
  */
-async function executeApiCallInternal<T = unknown, TClient = any>(
+async function executeApiCallInternal<T = unknown, TClient = DefaultApiClient>(
   apiCall: (client: TClient) => Promise<HttpResponse<T | ProblemDetails> | unknown>,
   options?: ApiCallOptions<T>
 ): Promise<CallToolResult> {
@@ -362,7 +370,7 @@ export function processVoidResponse(
  * );
  * ```
  */
-export function executeVoidApiCall<TClient = any>(
+export function executeVoidApiCall<TClient = DefaultApiClient>(
   apiCall: (client: TClient) => Promise<HttpResponse<ProblemDetails | void> | unknown>
 ): Promise<CallToolResult> {
   return executeApiCallInternal<void, TClient>(apiCall, { void: true });
@@ -393,7 +401,7 @@ export function executeVoidApiCall<TClient = any>(
  * );
  * ```
  */
-export function executeGetApiCall<T = unknown, TClient = any>(
+export function executeGetApiCall<T = unknown, TClient = DefaultApiClient>(
   apiCall: (client: TClient) => Promise<HttpResponse<T | ProblemDetails> | unknown>
 ): Promise<CallToolResult> {
   return executeApiCallInternal<T, TClient>(apiCall);
@@ -439,7 +447,7 @@ export type VoidApiCallOptions = Omit<ApiCallOptions, 'void' | 'transformData'>;
  * );
  * ```
  */
-export function executeVoidApiCallWithOptions<TClient = any>(
+export function executeVoidApiCallWithOptions<TClient = DefaultApiClient>(
   apiCall: (client: TClient) => Promise<HttpResponse<ProblemDetails | void> | unknown>,
   options?: VoidApiCallOptions
 ): Promise<CallToolResult> {
@@ -484,7 +492,7 @@ export function executeVoidApiCallWithOptions<TClient = any>(
  * );
  * ```
  */
-export function executeGetItemsApiCall<T = unknown, TClient = any>(
+export function executeGetItemsApiCall<T = unknown, TClient = DefaultApiClient>(
   apiCall: (client: TClient) => Promise<HttpResponse<T | ProblemDetails> | unknown>
 ): Promise<CallToolResult> {
   return executeApiCallInternal<T, TClient>(apiCall, {

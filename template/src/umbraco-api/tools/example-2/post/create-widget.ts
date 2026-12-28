@@ -10,7 +10,6 @@ import {
   createToolResult,
   ToolDefinition,
 } from "@umbraco-cms/mcp-server-sdk";
-import { v4 as uuid } from "uuid";
 
 const inputSchema = {
   name: z.string().describe("The widget name"),
@@ -36,7 +35,7 @@ const createWidgetTool: ToolDefinition<typeof inputSchema, typeof outputSchema> 
   handler: async ({ name, type }) => {
     // Mock response for testing
     return createToolResult({
-      id: uuid(),
+      id: crypto.randomUUID(),
       name,
       type: type ?? "basic",
       created: true,

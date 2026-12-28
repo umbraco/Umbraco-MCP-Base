@@ -220,7 +220,7 @@ async function executeQuery(
     })) {
       if (message.type === "system" && message.subtype === "init") {
         if (options.verbose) {
-          const initMsg = message as any;
+          const initMsg = message;
           console.log("Available tools:", initMsg.tools?.length || 0);
           console.log("Slash commands:", initMsg.slash_commands || []);
         }
@@ -249,17 +249,17 @@ async function executeQuery(
     const isMaxTurns = result?.subtype === "error_max_turns";
 
     if (isMaxTurns && options.verbose) {
-      console.log(`Max turns reached after ${(result as any)?.num_turns || 0} turns`);
+      console.log(`Max turns reached after ${result?.num_turns || 0} turns`);
     }
 
-    const finalText = isSuccess ? result.result : assistantText.trim();
+    const finalText = result?.subtype === "success" ? result.result : assistantText.trim();
 
     return {
       finalResult: finalText,
       success: isSuccess || (isMaxTurns && assistantText.length > 0),
       toolCalls,
-      cost: (result as any)?.total_cost_usd || 0,
-      turns: (result as any)?.num_turns || 0
+      cost: result?.total_cost_usd || 0,
+      turns: result?.num_turns || 0
     };
   } finally {
     abortController.abort();

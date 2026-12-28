@@ -17,17 +17,16 @@ import {
   type VersionCheckClient,
 } from "../check-umbraco-version.js";
 import { withStandardDecorators } from "../../helpers/tool-decorators.js";
-import type { ToolDefinition } from "../../types/tool-definition.js";
+import { callTool, firstText, testTool } from "../../helpers/__tests__/tool-harness.js";
 
-function makeTool(handler: (...args: any[]) => any) {
-  const tool: ToolDefinition<any, any> = {
+function makeTool(handler: unknown) {
+  return testTool({
     name: "test-tool",
     description: "test tool",
     inputSchema: { name: z.string().optional() },
     slices: [],
-    handler: handler as any,
-  };
-  return tool;
+    handler,
+  });
 }
 
 describe("configureVersionCheckHook", () => {
@@ -50,17 +49,17 @@ describe("configureVersionCheckHook", () => {
     const decorated = withStandardDecorators(makeTool(handler));
 
     // First call: blocked with the mismatch message, handler never runs.
-    const blockedResult: any = await decorated.handler({}, {} as any);
+    const blockedResult = await callTool(decorated, {}, {});
     expect(blockedResult.isError).toBe(true);
-    expect(blockedResult.content[0].text).toContain("⚠️ Version Mismatch");
-    expect(blockedResult.content[0].text).toContain("Umbraco 17.x");
+    expect(firstText(blockedResult)).toContain("⚠️ Version Mismatch");
+    expect(firstText(blockedResult)).toContain("Umbraco 17.x");
     expect(handler).not.toHaveBeenCalled();
 
     // clearAfterUse should have unblocked the service.
     expect(service.isBlocked()).toBe(false);
 
     // Second call (the user's deliberate retry): executes normally.
-    const secondResult = await decorated.handler({}, {} as any);
+    const secondResult = await callTool(decorated, {}, {});
     expect(handler).toHaveBeenCalledTimes(1);
     expect(secondResult).toEqual({ content: [{ type: "text", text: "ok" }] });
   });
@@ -81,7 +80,7 @@ describe("configureVersionCheckHook", () => {
       .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
     const decorated = withStandardDecorators(makeTool(handler));
 
-    const result = await decorated.handler({}, {} as any);
+    const result = await callTool(decorated, {}, {});
     expect(handler).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ content: [{ type: "text", text: "ok" }] });
   });
@@ -105,7 +104,7 @@ describe("configureVersionCheckHook", () => {
       .mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
     const decorated = withStandardDecorators(makeTool(handler));
 
-    const result = await decorated.handler({}, {} as any);
+    const result = await callTool(decorated, {}, {});
     expect(handler).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ content: [{ type: "text", text: "ok" }] });
   });

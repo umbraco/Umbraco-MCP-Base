@@ -12,7 +12,8 @@ import {
 } from "@umbraco-cms/mcp-server-sdk";
 
 const inputSchema = {
-  id: z.uuid().describe("The widget ID"),
+  // Umbraco keys are not always RFC 4122 UUIDs, so use guid() rather than uuid()
+  id: z.guid().describe("The widget ID"),
 };
 
 const outputSchema = z.object({

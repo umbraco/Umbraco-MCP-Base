@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import type { ApiGroup } from "./analyze-api.js";
 
 export interface SuggestedMode {
@@ -58,7 +58,9 @@ Respond with ONLY a JSON array, no markdown fences, no explanation:
 [{"name":"mode-name","displayName":"Mode Name","description":"Short description","collections":["col-a","col-b"]}]`;
 
   try {
-    const result = execSync(`claude -p "${prompt.replace(/"/g, '\\"')}"`, {
+    // No shell: the prompt carries the spec's title and tags, which come from
+    // the Umbraco instance and must not be interpreted as shell syntax.
+    const result = execFileSync("claude", ["-p", prompt], {
       encoding: "utf-8",
       timeout: 60_000,
       stdio: ["pipe", "pipe", "pipe"],

@@ -189,7 +189,7 @@ export function applyRequestTelemetryAttributes(
  * @returns A callback with the same signature
  */
 export function withRequestTelemetryContext<
-  Callback extends (...args: any[]) => any
+  Callback extends (...args: never[]) => unknown
 >(callback: Callback, telemetry: RequestTelemetryContext | undefined): Callback {
   // A caller registering many tools for the same request (`registerCollectionTools`)
   // calls `prepareRequestTelemetryContext` once and passes the frozen result
@@ -205,12 +205,13 @@ export function withRequestTelemetryContext<
     return callback;
   }
 
-  return function attachTelemetryContext(this: unknown, ...params: any[]) {
+  return function attachTelemetryContext(this: unknown, ...params: unknown[]) {
     const extraIndex = toolCallExtraIndex(params);
     const extra = params[extraIndex];
     if (typeof extra === "object" && extra !== null) {
       params[extraIndex] = { ...extra, [TELEMETRY_CONTEXT_KEY]: carried };
     }
-    return callback.apply(this, params);
-  } as Callback;
+    return Reflect.apply(callback, this, params);
+    // Variadic and forwards every param, so it has `Callback`'s own signature.
+  } as unknown as Callback;
 }

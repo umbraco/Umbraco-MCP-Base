@@ -61,7 +61,7 @@ describe("Chained tools in readonly mode (CLI)", () => {
 
     // The tool is not registered, so the call fails at the parent: either a
     // protocol error or an isError result, depending on the MCP SDK version.
-    let failed = false;
+    let failed: boolean;
     try {
       const result = await client.callTool("cms--update-message", { message: "x" });
       failed = result.isError === true;

@@ -4,7 +4,7 @@
  * Types for organizing tools into collections.
  */
 
-import { ToolDefinition } from "./tool-definition.js";
+import type { AnyToolDefinition } from "./tool-definition.js";
 
 /**
  * Metadata describing a tool collection.
@@ -38,6 +38,8 @@ export interface ToolCollectionToolsOptions {
  *
  * @typeParam TUser - User model type for tool enabled checks (defaults to any)
  */
+// Public default: see the `TUser` note on `ToolDefinition`.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface ToolCollectionExport<TUser = any> {
   /** Collection metadata */
   metadata: ToolCollectionMetadata;
@@ -46,5 +48,5 @@ export interface ToolCollectionExport<TUser = any> {
    * by the connected Umbraco version. A collection that declares only
    * `tools(user)` is still valid — the extra argument is optional.
    */
-  tools: (user: TUser, options?: ToolCollectionToolsOptions) => ToolDefinition<any, any, TUser>[];
+  tools: (user: TUser, options?: ToolCollectionToolsOptions) => AnyToolDefinition<TUser>[];
 }

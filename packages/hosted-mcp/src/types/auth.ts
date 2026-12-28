@@ -63,12 +63,15 @@ export interface AuthProps extends Record<string, unknown> {
   umbracoTokenKey: string;
   /** Umbraco user subject identifier */
   userId: string;
-  /** Umbraco user display name */
-  userName?: string;
-  /** Umbraco user email */
-  userEmail?: string;
   /** User's consent choices (modes, read-only, site) */
   consentChoices?: ConsentChoices;
+  /**
+   * Whether this request arrived on a router host (`ROUTER_HOSTS`), so its
+   * login lives in `OAUTH_KV_SHARED`. Set on every authenticated request by
+   * `createSiteRoutingApiHandler`, which always overwrites it from the
+   * request's host; never stored with the grant.
+   */
+  viaRouter?: boolean;
 }
 
 /**

@@ -247,13 +247,17 @@ const provider = new OAuthProvider({
   apiRoute: ["/mcp", "/at/"],
   apiHandler: createSiteRoutingApiHandler(
     UmbracoMcpAgent.serve("/mcp", { binding: "MCP_AGENT" }) as { fetch: (r: Request, e: HostedMcpEnv, c: ExecutionContext) => Promise<Response> }
-  ) as any,
-  defaultHandler: createDefaultHandler(options) as any,
+  ),
+  defaultHandler: createDefaultHandler(options),
   authorizeEndpoint: "/authorize",
   tokenEndpoint: "/token",
   clientRegistrationEndpoint: "/register",
   // Advertise and accept S256 only (the authorize handler also enforces it).
   allowPlainPKCE: false,
+  // Registered clients never expire. Left out, the OAuth provider (0.8 and
+  // later) expires each client 90 days after registration and does not renew
+  // it on use, so a connected client would lose its registration.
+  clientRegistrationTTL: undefined,
 });
 
 export default createWorkerExport(provider, options);

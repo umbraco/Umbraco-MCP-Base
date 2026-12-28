@@ -12,6 +12,7 @@ import {
 } from "../snapshot-result.js";
 import { BLANK_UUID } from "../constants.js";
 import { createToolResultError } from "../../helpers/tool-result.js";
+import { structuredOf } from "../../helpers/__tests__/tool-harness.js";
 import { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 describe("createSnapshotResult", () => {
@@ -395,6 +396,18 @@ describe("normalizeErrorResponse", () => {
     expect(result.isError).toBe(true);
   });
 
+  it.each(["01", "02", "03"])("should normalize trace IDs with trace flags %s (e.g. .NET 11)", (flags) => {
+    const input = createToolResultError({
+      title: "Something went wrong",
+      status: 500,
+      traceId: `00-1234567890abcdef1234567890abcdef-1234567890abcdef-${flags}`,
+    }) as CallToolResult;
+
+    const result = normalizeErrorResponse(input);
+
+    expect(JSON.parse((result.content[0] as { text: string }).text).traceId).toBe("normalized-trace-id");
+  });
+
   it("should normalize trace IDs in structuredContent error response", () => {
     const input: CallToolResult = {
       content: [],
@@ -406,7 +419,7 @@ describe("normalizeErrorResponse", () => {
 
     const result = normalizeErrorResponse(input);
 
-    expect((result.structuredContent as any).traceId).toBe("normalized-trace-id");
+    expect(structuredOf<{ traceId: string }>(result).traceId).toBe("normalized-trace-id");
   });
 
   it("should handle response without structuredContent", () => {

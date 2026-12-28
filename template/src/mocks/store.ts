@@ -5,7 +5,6 @@
  * Used by MSW handlers to persist data during tests.
  */
 
-import { v4 as uuid } from "uuid";
 
 export interface MockItem {
   id: string;
@@ -32,7 +31,7 @@ export function initializeMockData(): void {
     ];
 
     sampleItems.forEach((item) => {
-      const id = uuid();
+      const id = crypto.randomUUID();
       const now = new Date().toISOString();
       mockItems.set(id, {
         ...item,

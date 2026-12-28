@@ -12,33 +12,6 @@ const CollectionConfigLoader = createCollectionConfigLoader({
 // Mock environment variables for testing
 const originalEnv = process.env;
 
-const mockUser = {
-  id: "test-user",
-  userName: "testuser",
-  name: "Test User",
-  email: "test@example.com",
-  userGroupKeys: [],
-  userGroupIds: [],
-  languageKeys: [],
-  languageIsoCode: "en-US",
-  languages: [],
-  hasAccessToAllLanguages: true,
-  hasAccessToSensitiveData: false,
-  startContentKeys: [],
-  startMediaKeys: [],
-  avatarUrls: [],
-  mediaStartNodeKeys: [],
-  mediaStartNodeIds: [],
-  documentStartNodeKeys: [],
-  documentStartNodeIds: [],
-  hasDocumentRootAccess: true,
-  hasMediaRootAccess: true,
-  allowedSections: ["content", "settings", "media", "members"],
-  fallbackPermissions: [],
-  permissions: [],
-  isAdmin: false
-};
-
 // Mock types based on the plan
 interface ToolCollectionMetadata {
   name: string;
@@ -49,7 +22,7 @@ interface ToolCollectionMetadata {
 
 interface ToolCollectionExport {
   metadata: ToolCollectionMetadata;
-  tools: (user: any) => any[];
+  tools: (user: unknown) => unknown[];
 }
 
 interface CollectionConfiguration {
@@ -101,7 +74,7 @@ function getEnabledCollections(config: CollectionConfiguration, availableCollect
   const allCollectionNames = availableCollections.map(c => c.metadata.name);
   
   // Apply collection filtering logic (same as tool filtering)
-  let enabledNames = allCollectionNames.filter(name => {
+  const enabledNames = allCollectionNames.filter(name => {
     // Always exclude collections in the disabled list
     if (config.disabledCollections.includes(name)) return false;
     

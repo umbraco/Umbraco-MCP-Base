@@ -94,9 +94,11 @@ export function removeChaining(projectDir: string): number {
       ""
     );
 
-    // Remove proxied tools discovery block
+    // Remove proxied tools discovery block. Stop before the post-registration
+    // hooks (useDraft202012ToolSchemas / useInputValidationTelemetry) — those
+    // apply to the server's own tools too and must survive chaining removal.
     const proxyBlockRegex =
-      /\/\/\s*Discover and register proxied tools[\s\S]*?(?=const transport|\/\/\s*Start|async function main)/;
+      /\/\/\s*Discover and register proxied tools[\s\S]*?(?=\/\/\s*Called once, after every registerTool|const transport|\/\/\s*Start|async function main)/;
     content = content.replace(proxyBlockRegex, "");
 
     // Remove chainingEnabled variable

@@ -27,6 +27,7 @@ import {
   CAPTURE_RAW_HTTP_RESPONSE,
   SERVER_INFORMATION_PATH,
   useDraft202012ToolSchemas,
+  useInputValidationTelemetry,
   type CollectionConfiguration,
   type HttpResponse,
 } from "@umbraco-cms/mcp-server-sdk";
@@ -267,6 +268,9 @@ async function main() {
   // advertises the "tools" capability required to override ListTools at
   // all once at least one tool has actually been registered.
   useDraft202012ToolSchemas(server);
+  // Records a `tools/call` span for calls the MCP SDK rejects against a
+  // tool's input schema — those never reach the tool's decorators.
+  useInputValidationTelemetry(server);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

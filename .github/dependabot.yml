@@ -17,6 +17,18 @@ updates:
       interval: "monthly"
     target-branch: "dev"
     open-pull-requests-limit: 10
+    ignore:
+      # `agents` >=0.20 moves `agents/mcp` onto MCP SDK 2.x
+      # (@modelcontextprotocol/server), which breaks the hosted worker build.
+      # This line stays on MCP 2025-11-25 / SDK 1.x; upgrade `agents` as part
+      # of the MCP 2.0 migration. 0.x minors are breaking, so hold all of them.
+      - dependency-name: "agents"
+        update-types: ["version-update:semver-minor"]
+      # Held at 0.8.x alongside `agents` and upgraded as part of the MCP 2.0
+      # migration. 0.x minors are breaking (0.8 -> 0.10 arrived in the
+      # minor/patch group), and 1.x is a major. 0.8.x patches still come through.
+      - dependency-name: "@cloudflare/workers-oauth-provider"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       npm-minor-and-patch:
         patterns:

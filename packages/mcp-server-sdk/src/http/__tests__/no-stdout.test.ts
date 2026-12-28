@@ -55,14 +55,14 @@ describe("fetch client stdout hygiene", () => {
         ? jsonResponse({ access_token: "t", expires_in: 3600 })
         : jsonResponse({ ok: true })
     );
-    (globalThis as any).fetch = mockFetch;
+    globalThis.fetch = mockFetch;
     logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
     errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     stdoutSpy = jest.spyOn(process.stdout, "write").mockImplementation(() => true);
   });
 
   afterEach(() => {
-    (globalThis as any).fetch = originalFetch;
+    globalThis.fetch = originalFetch;
     logSpy.mockRestore();
     errorSpy.mockRestore();
     stdoutSpy.mockRestore();

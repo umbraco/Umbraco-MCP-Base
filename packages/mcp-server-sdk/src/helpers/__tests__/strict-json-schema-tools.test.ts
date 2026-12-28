@@ -220,7 +220,7 @@ describe("output schemas through a validating Client (umbraco/Umbraco-MCP-Base#3
         items: { items: { required: ["alias"], properties: { alias: { type: "string" } } } },
       },
     });
-    expect((tool.outputSchema as any).properties.items.items).not.toHaveProperty("additionalProperties");
+    expect((tool.outputSchema?.properties?.items as { items: unknown }).items).not.toHaveProperty("additionalProperties");
   });
 
   it("opens a raw ZodRawShape outputSchema too", async () => {

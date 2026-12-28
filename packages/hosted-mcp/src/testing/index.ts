@@ -1,5 +1,7 @@
 export {
   startInspector,
+  SUPPORTED_INSPECTOR_VERSION,
+  INSPECTOR_PACKAGE,
   connectInspector,
   type InspectorHandle,
   type InspectorPorts,

@@ -37,6 +37,8 @@ export function extractChainedResult(result: {
   content?: Array<{ type: string; text?: string }>;
   structuredContent?: unknown;
   isError?: boolean;
+  // Public return type: callers index into the chained tool's data directly.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
 }): any {
   // Prefer structured content (typed, no parsing needed)
   if (result.structuredContent !== undefined) {

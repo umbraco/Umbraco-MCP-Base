@@ -1,12 +1,17 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { confirmAction, ConfirmationTimeoutError, ElicitationUnsupportedError } from "../elicitation.js";
+import { fakeServer } from "./tool-harness.js";
 import { setServerRef, clearServerRef } from "../server-ref.js";
 
+type AsyncFn = (...args: unknown[]) => Promise<unknown>;
+
+// A fake with just the Server methods confirmAction reaches for
+
 describe("confirmAction", () => {
-  const mockElicitInput = jest.fn<(...args: any[]) => Promise<any>>();
+  const mockElicitInput = jest.fn<AsyncFn>();
 
   beforeEach(() => {
-    setServerRef({ elicitInput: mockElicitInput } as any);
+    setServerRef(fakeServer({ elicitInput: mockElicitInput }));
     mockElicitInput.mockReset();
   });
 
@@ -127,16 +132,16 @@ describe("confirmAction", () => {
     });
 
     it("uses elicitInput when client advertises elicitation.form", async () => {
-      const elicitInput = jest.fn<any>().mockResolvedValue({
+      const elicitInput = jest.fn<AsyncFn>().mockResolvedValue({
         action: "accept",
         content: { confirm: true },
       });
-      const request = jest.fn<any>();
-      setServerRef({
+      const request = jest.fn<AsyncFn>();
+      setServerRef(fakeServer({
         elicitInput,
         request,
         getClientCapabilities: () => ({ elicitation: { form: {} } }),
-      } as any);
+      }));
 
       const result = await confirmAction({ requestId: "req-form" }, "Publish?");
 
@@ -146,16 +151,16 @@ describe("confirmAction", () => {
     });
 
     it("falls back to bare elicitation/create when client advertises elicitation but not form", async () => {
-      const elicitInput = jest.fn<any>();
-      const request = jest.fn<any>().mockResolvedValue({
+      const elicitInput = jest.fn<AsyncFn>();
+      const request = jest.fn<AsyncFn>().mockResolvedValue({
         action: "accept",
         content: { confirm: true },
       });
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput,
         request,
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
 
       const result = await confirmAction({ requestId: "req-basic" }, "Publish?");
 
@@ -179,32 +184,32 @@ describe("confirmAction", () => {
     });
 
     it("does not include a mode field in the bare elicitation/create params", async () => {
-      const request = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
+      const request = jest.fn<AsyncFn>().mockResolvedValue({
         action: "accept",
         content: { confirm: true },
       });
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: jest.fn(),
         request,
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
 
       await confirmAction({ requestId: "req-no-mode" }, "Publish?");
 
-      const params = request.mock.calls[0][0].params;
+      const params = (request.mock.calls[0][0] as { params: unknown }).params;
       expect(params).not.toHaveProperty("mode");
     });
 
     it("returns false when basic elicitation is declined", async () => {
-      const request = jest.fn<any>().mockResolvedValue({
+      const request = jest.fn<AsyncFn>().mockResolvedValue({
         action: "decline",
         content: {},
       });
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: jest.fn(),
         request,
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
 
       const result = await confirmAction({ requestId: "req-1" }, "Delete?");
 
@@ -212,15 +217,15 @@ describe("confirmAction", () => {
     });
 
     it("returns false when basic elicitation accepts but confirm is false", async () => {
-      const request = jest.fn<any>().mockResolvedValue({
+      const request = jest.fn<AsyncFn>().mockResolvedValue({
         action: "accept",
         content: { confirm: false },
       });
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: jest.fn(),
         request,
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
 
       const result = await confirmAction({ requestId: "req-1" }, "Delete?");
 
@@ -228,13 +233,13 @@ describe("confirmAction", () => {
     });
 
     it("throws ElicitationUnsupportedError when client advertises no elicitation capability", async () => {
-      const elicitInput = jest.fn<any>();
-      const request = jest.fn<any>();
-      setServerRef({
+      const elicitInput = jest.fn<AsyncFn>();
+      const request = jest.fn<AsyncFn>();
+      setServerRef(fakeServer({
         elicitInput,
         request,
         getClientCapabilities: () => ({}),
-      } as any);
+      }));
 
       await expect(confirmAction({ requestId: "req-1" }, "Do it?"))
         .rejects.toBeInstanceOf(ElicitationUnsupportedError);
@@ -243,12 +248,12 @@ describe("confirmAction", () => {
     });
 
     it("throws ElicitationUnsupportedError when getClientCapabilities returns null", async () => {
-      const elicitInput = jest.fn<any>();
-      setServerRef({
+      const elicitInput = jest.fn<AsyncFn>();
+      setServerRef(fakeServer({
         elicitInput,
         request: jest.fn(),
         getClientCapabilities: () => null,
-      } as any);
+      }));
 
       await expect(confirmAction({ requestId: "req-1" }, "Do it?"))
         .rejects.toBeInstanceOf(ElicitationUnsupportedError);
@@ -266,21 +271,21 @@ describe("confirmAction", () => {
     });
 
     it("throws ConfirmationTimeoutError on the form-capability path", async () => {
-      setServerRef({
-        elicitInput: jest.fn<any>().mockRejectedValue(timeout),
+      setServerRef(fakeServer({
+        elicitInput: jest.fn<AsyncFn>().mockRejectedValue(timeout),
         getClientCapabilities: () => ({ elicitation: { form: {} } }),
-      } as any);
+      }));
 
       await expect(confirmAction({ requestId: "req-1" }, "Do it?"))
         .rejects.toBeInstanceOf(ConfirmationTimeoutError);
     });
 
     it("throws ConfirmationTimeoutError on the base path", async () => {
-      setServerRef({
+      setServerRef(fakeServer({
         elicitInput: jest.fn(),
-        request: jest.fn<any>().mockRejectedValue(timeout),
+        request: jest.fn<AsyncFn>().mockRejectedValue(timeout),
         getClientCapabilities: () => ({ elicitation: {} }),
-      } as any);
+      }));
 
       await expect(confirmAction({ requestId: "req-1" }, "Do it?"))
         .rejects.toBeInstanceOf(ConfirmationTimeoutError);

@@ -337,10 +337,6 @@ describe("configureOpenApi", () => {
     const testUrl =
       "https://localhost:44391/umbraco/swagger/example/swagger.json";
 
-    const before = mockFs.files.get(
-      path.resolve(PROJECT_DIR, "orval.config.ts")
-    )!;
-
     configureOpenApi(PROJECT_DIR, testUrl, "Example API");
 
     const after = mockFs.files.get(

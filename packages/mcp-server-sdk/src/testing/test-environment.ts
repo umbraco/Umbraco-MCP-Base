@@ -41,12 +41,21 @@ export function setupTestEnvironment(): void {
   });
 }
 
+type UnhandledStrategy = "error" | "warn" | "bypass";
+
 /**
  * MSW server interface (subset of SetupServer from msw/node).
  * Using a minimal interface to avoid requiring msw as a dependency.
+ *
+ * msw 3 renamed `onUnhandledRequest` to `onUnhandledFrame` and ignores the
+ * old key, so `listen` takes both: the same server type-checks against msw 2
+ * and msw 3, and each version reads the key it knows.
  */
 interface MswServer {
-  listen: (options?: { onUnhandledRequest?: "error" | "warn" | "bypass" }) => void;
+  listen: (options?: {
+    onUnhandledRequest?: UnhandledStrategy;
+    onUnhandledFrame?: UnhandledStrategy;
+  }) => void;
   resetHandlers: () => void;
   close: () => void;
 }
@@ -75,12 +84,12 @@ interface MswServer {
 export function setupMswServer(
   server: MswServer,
   resetStore?: () => void,
-  options?: { onUnhandledRequest?: "error" | "warn" | "bypass" }
+  options?: { onUnhandledRequest?: UnhandledStrategy }
 ): void {
-  const onUnhandledRequest = options?.onUnhandledRequest ?? "error";
+  const strategy = options?.onUnhandledRequest ?? "error";
 
   beforeAll(() => {
-    server.listen({ onUnhandledRequest });
+    server.listen({ onUnhandledRequest: strategy, onUnhandledFrame: strategy });
   });
 
   afterEach(() => {

@@ -60,18 +60,18 @@ describe("getServerConfig", () => {
     consoleErrors = [];
 
     // Mock process.exit to capture exit code instead of actually exiting
-    (process.exit as any) = jest.fn((code?: number) => {
+    process.exit = jest.fn((code?: number) => {
       exitCode = code;
       throw new Error(`process.exit(${code})`);
     });
 
     // Mock console.log to capture output
-    console.log = jest.fn((...args: any[]) => {
+    console.log = jest.fn((...args: unknown[]) => {
       consoleOutput.push(args.join(" "));
     });
 
     // Mock console.error to capture errors
-    console.error = jest.fn((...args: any[]) => {
+    console.error = jest.fn((...args: unknown[]) => {
       consoleErrors.push(args.join(" "));
     });
 
@@ -91,7 +91,7 @@ describe("getServerConfig", () => {
     // Restore original values
     process.argv = originalArgv;
     process.env = originalEnv;
-    (process.exit as any) = originalExit;
+    process.exit = originalExit;
     console.log = originalConsoleLog;
     console.error = originalConsoleError;
   });
