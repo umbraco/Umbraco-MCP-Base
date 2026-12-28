@@ -9,6 +9,27 @@ What it does not do:
 - It never pushes. Pushing `release/*` publishes to MyGet, and that version can't be republished.
 - It never touches your checkouts or your everyday demo site. Every repo is a detached worktree under the smoke root, and the Umbraco sites run on side ports with their own databases.
 
+## In CI
+
+`.github/workflows/consumer-smoke.yml` runs the parts that need no person: both consumers' Jest and hosted e2e suites, and the stdio and SDK checks. The Cloud, chained-host and eval steps below stay manual.
+
+| Mode | Consumers | editor-cms chains to | Runs on |
+|---|---|---|---|
+| `release` | Tags of their npm `latest` releases | the mcp-dev in its lockfile, so only the SDK changes | PRs from `release/*` into `main`, nightly on `dev`, PRs that change this harness |
+| `feature` | Any branch or tag you pick | mcp-dev built from the dev-cms branch in the same run | Manually, from the Actions tab |
+
+Every repo is pinned to a commit once per run, and each suite gets its own runner, Umbraco and empty database. The SQL Server image and .NET SDK are pinned in `ci/versions.json`: bump them there, and add an entry when a consumer moves to a new target framework.
+
+A suite that fails is rerun on fresh runners with the new and the released SDK. The `Consumer Smoke` job reports:
+
+| Verdict | Meaning | Result |
+|---|---|---|
+| `regression` | Fails twice with the new SDK, passes with the released one | red |
+| `inconclusive` | Fails with the released SDK too, or never got as far as testing | red |
+| `flaky` | Failed, then passed on a fresh runner | green, listed in the summary |
+
+The scaffold job is informational: a new project resolves the latest of every dependency, so it can break without a change here.
+
 ## Prerequisites
 
 - **Node:** within the SDK's `engines` range. The script refuses to run on anything older.

@@ -53,6 +53,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installPackages } from "./install.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const baseRepo = resolve(here, "../..");
@@ -178,34 +179,11 @@ function pack() {
 
 /** Point a consumer at the smoke tarballs, forcing every nested copy onto them too. */
 function installTarballs(dir, extra = {}) {
-  const pj = join(dir, "package.json");
-  const json = readJson(pj);
-  const sdk = `file:${tarball("@umbraco-cms/mcp-server-sdk")}`;
-  const hosted = `file:${tarball("@umbraco-cms/mcp-hosted")}`;
-  const set = { "@umbraco-cms/mcp-server-sdk": sdk, "@umbraco-cms/mcp-hosted": hosted, ...extra };
-  for (const [dep, spec] of Object.entries(set)) {
-    for (const field of ["dependencies", "devDependencies"]) {
-      if (json[field]?.[dep]) json[field][dep] = spec;
-    }
-  }
-  // overrides: a top-level override must match the direct dep spec exactly,
-  // so use the `$dep` reference form.
-  json.overrides = { ...(json.overrides ?? {}) };
-  for (const dep of Object.keys(set)) json.overrides[dep] = `$${dep}`;
-  writeJson(pj, json);
-  sh(`npm install --no-audit --no-fund`, dir);
-  // Exactly one copy of each package, and it's ours.
-  for (const dep of Object.keys(set)) {
-    const out = sh(`npm ls ${dep} --all --parseable --long`, dir, { quiet: true, allowFail: true }) ?? "";
-    const versions = new Set(out.trim().split("\n").filter(Boolean).map((l) => l.split(":")[1]));
-    console.log(`  ${dep}: ${[...versions].join(", ") || "(not installed)"}`);
-    if (versions.size > 1) throw new Error(`${dir}: ${versions.size} copies of ${dep} — chained servers would get separate SDK singletons`);
-  }
-  const tree = sh(`npm ls @umbraco-cms/mcp-server-sdk --all`, dir, { quiet: true, allowFail: true }) ?? "";
-  if (/invalid/.test(tree)) {
-    console.error(tree);
-    throw new Error(`${dir}: invalid @umbraco-cms/mcp-server-sdk resolution`);
-  }
+  installPackages(dir, {
+    "@umbraco-cms/mcp-server-sdk": `file:${tarball("@umbraco-cms/mcp-server-sdk")}`,
+    "@umbraco-cms/mcp-hosted": `file:${tarball("@umbraco-cms/mcp-hosted")}`,
+    ...extra,
+  });
 }
 
 function consumers() {

@@ -1,0 +1,5 @@
+{
+  "comment": "Pinned so two consumer-smoke runs on the same commits test the same thing. dotnet is keyed by the demo site's TargetFramework. Bump deliberately.",
+  "sqlServerImage": "mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04",
+  "dotnet": { "net11.0": "11.0.100-rc.3.26522.148" }
+}
