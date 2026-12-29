@@ -20,7 +20,7 @@
     }
   },
   "peerDependencies": {
-    "@playwright/test": "^1.66.0"
+    "@playwright/test": "^1.66.1"
   },
   "peerDependenciesMeta": {
     "@playwright/test": {
@@ -38,7 +38,7 @@
     "postpack": "node ../../scripts/restore-package-json.mjs"
   },
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.8",
+    "@cfworker/json-schema": "^4.2.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@umbraco-cms/mcp-server-sdk": "file:../mcp-server-sdk",
     "zod": "^4.6.7"
@@ -49,7 +49,7 @@
     "@types/node": "^26.6.12",
     "jest": "^30.5.2",
     "jest-junit": "^17.0.0",
-    "ts-jest": "^29.4.15",
+    "ts-jest": "^29.4.16",
     "tsup": "^9.0.0",
     "typescript": "^5.8.3"
   },
