@@ -140,6 +140,36 @@ describe("analyzeApi", () => {
     expect(analysis.slicesUsed).toContain("search");
   });
 
+  it.each([
+    // "search" only in the API root
+    ["/umbraco/search-manager/api/v1/rebuilds", "queueRebuilds", "create"],
+    // "search" only inside a generated operationId
+    [
+      "/umbraco/management/api/v5/index/reindexnodes",
+      "postUmbracoManagementApiV5FulltextsearchIndexReindexnodes",
+      "create",
+    ],
+    ["/umbraco/search-manager/api/v1/explore/{target}/search", "runExplore", "search"],
+    // a trailing {parameter} is skipped
+    ["/api/products/search/{index}", "runQuery", "search"],
+    ["/api/products/search-terms", "createSearchTerm", "create"],
+    ["/api/products/Search", undefined, "search"],
+    ["/api/products/query", "searchExplore", "search"],
+    ["/api/products/query", "search-products", "search"],
+    ["/api/products/query", "SearchProducts", "search"],
+    ["/api/products/fields", "searchableFields", "create"],
+    ["/api/products/queue", "SearchManager_QueueRebuilds", "create"],
+    ["/api/products/query", "Products_Search", "search"],
+    ["/api/products/query", "search_products", "search"],
+  ])("should suggest the slice for POST %s (%s): %s", (path, operationId, slice) => {
+    const analysis = analyzeSpec({
+      info: { title: "Test" },
+      paths: { [path]: { post: { tags: ["test"], operationId } } },
+    });
+
+    expect(analysis.groups[0].operations[0].suggestedSlice).toBe(slice);
+  });
+
   it("should collect all unique slices used", () => {
     const spec = createMockSpec({ tags: ["product", "order"] });
     const analysis = analyzeSpec(spec);
