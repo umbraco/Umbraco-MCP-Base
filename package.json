@@ -50,9 +50,9 @@
     "@eslint/js": "^10.0.1",
     "agents": "^0.6.0",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
-    "typescript-eslint": "^8.76.0",
-    "wrangler": "^4.174.0"
+    "globals": "^17.15.1",
+    "typescript-eslint": "^8.77.0",
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "^1.32.3",
