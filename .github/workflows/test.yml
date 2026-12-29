@@ -144,6 +144,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
 
+      - name: Consumer smoke verdict tests
+        run: node --test scripts/smoke/ci/verdict.test.mjs
+
       - name: Template tool handler tests
         run: npm run test:template
         env:
