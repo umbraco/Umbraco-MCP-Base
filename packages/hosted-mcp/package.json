@@ -51,7 +51,7 @@
     "jest-junit": "^17.0.0",
     "ts-jest": "^29.4.15",
     "tsup": "^9.0.0",
-    "typescript": "^5.8.3"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=22.0.0"
