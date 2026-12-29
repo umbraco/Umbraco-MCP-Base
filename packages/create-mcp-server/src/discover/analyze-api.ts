@@ -109,8 +109,13 @@ function suggestSlice(
   if (m === "delete") return "delete";
 
   if (m === "post") {
-    if (opLower.includes("search") || path.includes("/search")) return "search";
-    return "create";
+    const lastSegment = path.split("/").filter((s) => s && !s.startsWith("{")).pop();
+    // "Controller_Action" ids: only the action says what the operation does.
+    const id = operationId || "";
+    const action = /^[A-Z]/.test(id) ? id.split("_").pop()! : id;
+    const isSearch =
+      lastSegment?.toLowerCase() === "search" || /^[Ss]earch([^a-z]|$)/.test(action);
+    return isSearch ? "search" : "create";
   }
 
   if (m === "put" || m === "patch") return "update";

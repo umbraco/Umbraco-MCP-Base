@@ -1,0 +1,249 @@
+name: Consumer smoke
+
+# Runs the consumers' own suites (dev-cms, editor-cms) on this repo's packed
+# SDK, to catch what our tests can't. See scripts/smoke/README.md.
+#
+#   release  released consumers, only the SDK changes. Release PRs and nightly.
+#   feature  any branch of each repo, chained: base → dev-cms → editor-cms.
+#            Manual only.
+#
+# No secrets are used, and the token is read-only: this runs other repos' code.
+# schedule and workflow_dispatch only work once this file is on main.
+on:
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [release, feature]
+        default: feature
+      base_ref: { description: Base branch or tag, default: dev }
+      dev_ref: { description: dev-cms branch or tag (feature mode), default: dev }
+      editor_ref: { description: editor-cms branch or tag (feature mode), default: dev }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consumer-smoke-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    name: Resolve versions
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.when.outputs.run }}
+      mode: ${{ steps.refs.outputs.mode }}
+      base_sha: ${{ steps.refs.outputs.base_sha }}
+      dev_sha: ${{ steps.refs.outputs.dev_sha }}
+      released_sdk: ${{ steps.refs.outputs.released_sdk }}
+      legs: ${{ steps.refs.outputs.legs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # On PRs: release branches, and changes to this harness itself.
+      - name: Should this run?
+        id: when
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! { [[ "$HEAD_REF" == release/* ]] && [ "$GITHUB_BASE_REF" = main ]; }; then
+            git diff --name-only HEAD^1 HEAD | grep -qE '^(scripts/smoke/|\.github/actions/consumer-suite/|\.github/workflows/consumer-smoke\.yml)' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: steps.when.outputs.run == 'true'
+        with:
+          node-version: '^22.23.4'
+
+      - name: Pin every repo to a commit
+        id: refs
+        if: steps.when.outputs.run == 'true'
+        env:
+          MODE: ${{ inputs.mode || 'release' }}
+          BASE_REF: ${{ inputs.base_ref || github.event.pull_request.head.sha || 'dev' }}
+          DEV_REF: ${{ inputs.dev_ref }}
+          EDITOR_REF: ${{ inputs.editor_ref }}
+        run: node scripts/smoke/ci/resolve.mjs
+
+  pack:
+    name: Pack SDK
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SMOKE_ROOT: ${{ github.workspace }}/smoke
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^22.23.4'
+
+      - name: Pack
+        env:
+          SHA: ${{ needs.resolve.outputs.base_sha }}
+        run: node base/scripts/smoke/smoke-consumers.mjs pack --ref "$SHA" --n "$GITHUB_RUN_NUMBER"
+
+      # Feature mode: editor-cms chains to the mcp-dev built from the branch.
+      - uses: actions/checkout@v4
+        if: needs.resolve.outputs.mode == 'feature'
+        with:
+          repository: umbraco/Umbraco-CMS-MCP-Dev
+          ref: ${{ needs.resolve.outputs.dev_sha }}
+          path: dev-cms
+          persist-credentials: false
+
+      - name: Pack mcp-dev on the new SDK
+        if: needs.resolve.outputs.mode == 'feature'
+        run: |
+          node base/scripts/smoke/ci/install-sdk.mjs dev-cms --tarballs smoke/tarballs
+          cd dev-cms
+          npm run build
+          npm pack --ignore-scripts --pack-destination ../smoke/tarballs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarballs
+          path: smoke/tarballs/
+          retention-days: 7
+          overwrite: true
+
+  suites:
+    name: ${{ matrix.leg.id }}
+    needs: [resolve, pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The verdict job decides, after the confirmation rerun.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.resolve.outputs.legs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: tarballs, path: tarballs }
+      - uses: ./base/.github/actions/consumer-suite
+        with:
+          phase: first
+          id: ${{ matrix.leg.id }}
+          consumer: ${{ matrix.leg.consumer }}
+          repo: ${{ matrix.leg.repo }}
+          sha: ${{ matrix.leg.sha }}
+          suite: ${{ matrix.leg.suite }}
+          shard: ${{ matrix.leg.shard }}
+          sdk: new
+          released-sdk: ${{ needs.resolve.outputs.released_sdk }}
+
+  # A new project resolves the latest of every dependency, so this can break
+  # without any change here. Reported, but not part of the verdict.
+  scaffold:
+    name: Scaffold (informational)
+    needs: [resolve, pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      SMOKE_ROOT: ${{ github.workspace }}/smoke
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: tarballs, path: smoke/tarballs }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^22.23.4'
+      - env:
+          SHA: ${{ needs.resolve.outputs.base_sha }}
+        run: node base/scripts/smoke/smoke-consumers.mjs scaffold --ref "$SHA" --n "$GITHUB_RUN_NUMBER"
+
+  plan-confirm:
+    name: Plan confirmation
+    needs: [resolve, pack, suites]
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      any: ${{ steps.plan.outputs.any }}
+      confirm: ${{ steps.plan.outputs.confirm }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { pattern: result-first-*, path: results, merge-multiple: true }
+      - id: plan
+        env:
+          LEGS: ${{ needs.resolve.outputs.legs }}
+        run: node scripts/smoke/ci/verdict.mjs plan results
+
+  # Each failed leg again, on fresh runners, with the new and the released SDK.
+  confirm:
+    name: confirm ${{ matrix.leg.id }} (${{ matrix.leg.sdk }} SDK)
+    needs: [resolve, plan-confirm]
+    if: ${{ !cancelled() && needs.plan-confirm.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan-confirm.outputs.confirm) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: tarballs, path: tarballs }
+      - uses: ./base/.github/actions/consumer-suite
+        with:
+          phase: confirm
+          id: ${{ matrix.leg.id }}
+          consumer: ${{ matrix.leg.consumer }}
+          repo: ${{ matrix.leg.repo }}
+          sha: ${{ matrix.leg.sha }}
+          suite: ${{ matrix.leg.suite }}
+          shard: ${{ matrix.leg.shard }}
+          sdk: ${{ matrix.leg.sdk }}
+          released-sdk: ${{ needs.resolve.outputs.released_sdk }}
+
+  # The one check to require. A skipped run (not a release or harness PR)
+  # passes; anything that stopped the suites from running fails.
+  verdict:
+    name: Consumer Smoke
+    needs: [resolve, pack, suites, plan-confirm, confirm]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the run got as far as testing
+        id: gate
+        run: |
+          if [ "${{ needs.resolve.result }}" = success ] && [ "${{ needs.resolve.outputs.run }}" = false ]; then
+            echo "Not a release or harness change: nothing to smoke."
+            exit 0
+          fi
+          [ "${{ needs.plan-confirm.result }}" = success ] || { echo "::error::resolve, pack or planning did not succeed"; exit 1; }
+          echo "judge=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.judge == 'true'
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.judge == 'true'
+        with: { pattern: result-*, path: results, merge-multiple: true }
+      - if: steps.gate.outputs.judge == 'true'
+        env:
+          LEGS: ${{ needs.resolve.outputs.legs }}
+        run: node scripts/smoke/ci/verdict.mjs judge results

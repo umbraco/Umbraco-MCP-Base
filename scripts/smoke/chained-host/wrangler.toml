@@ -1,0 +1,27 @@
+# Smoke chained host. The `chained-host` stage writes wrangler.smoke.toml from
+# this file with the Worker name, KV id and tool modes for the run.
+name = "mcp-smoke-chained-host"
+main = "src/worker.ts"
+compatibility_date = "2025-02-24"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "00000000000000000000000000000000"
+
+[durable_objects]
+bindings = [{ name = "MCP_AGENT", class_name = "UmbracoMcpAgent" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UmbracoMcpAgent"]
+
+[define]
+__CONSENT_SELECTION__ = "false"
+
+[vars]
+UMBRACO_CLOUD_ROUTING_ENABLED = "true"
+UMBRACO_TOOL_MODES = "host,content"
+
+[observability]
+enabled = true

@@ -1,0 +1,114 @@
+name: Consumer suite
+description: >
+  Run one suite of a consumer MCP (dev-cms, editor-cms) on a given SDK, against
+  its own fresh Umbraco and SQL Server. Expects this repo checked out in `base/`
+  and, for sdk=new, the tarballs in `tarballs/`. The consumer goes in
+  `consumer/`, beside `base/` and not inside it, so Node can't resolve
+  packages from this repo's node_modules.
+
+inputs:
+  phase: { required: true, description: first or confirm }
+  id: { required: true, description: leg id }
+  consumer: { required: true, description: dev or editor }
+  repo: { required: true, description: consumer repository }
+  sha: { required: true, description: consumer commit }
+  suite: { required: true, description: 'jest, e2e or checks' }
+  shard: { required: false, default: '', description: Jest shard }
+  sdk: { required: true, description: new or released }
+  released-sdk: { required: true, description: released SDK version }
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout consumer
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.repo }}
+        ref: ${{ inputs.sha }}
+        path: consumer
+        persist-credentials: false
+
+    - name: Read pinned versions
+      id: pins
+      shell: bash
+      run: |
+        tfm=$(sed -n 's:.*<TargetFramework>\(.*\)</TargetFramework>.*:\1:p' consumer/demo-site-template/demo-site-template.csproj)
+        dotnet=$(jq -r --arg t "$tfm" '.dotnet[$t] // empty' base/scripts/smoke/ci/versions.json)
+        [ -n "$dotnet" ] || { echo "::error::No .NET SDK pinned for $tfm in scripts/smoke/ci/versions.json"; exit 1; }
+        echo "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
+        echo "sql=$(jq -r .sqlServerImage base/scripts/smoke/ci/versions.json)" >> "$GITHUB_OUTPUT"
+
+    # Boots while npm and .NET set up; waited for below.
+    - name: Start SQL Server (background)
+      shell: bash
+      run: |
+        nohup docker run -d --name sqlserver -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Moloko99 \
+          -p 1433:1433 "${{ steps.pins.outputs.sql }}" > /tmp/sqlserver-start.log 2>&1 &
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '^22.23.4'
+
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ steps.pins.outputs.dotnet }}
+
+    - name: Install consumer on the ${{ inputs.sdk }} SDK
+      shell: bash
+      env:
+        SDK: ${{ inputs.sdk }}
+        RELEASED: ${{ inputs.released-sdk }}
+      run: |
+        if [ "$SDK" = new ]; then
+          node base/scripts/smoke/ci/install-sdk.mjs consumer --tarballs tarballs
+        else
+          node base/scripts/smoke/ci/install-sdk.mjs consumer --released "$RELEASED" --mcp-dev tarballs
+        fi
+        cd consumer && npm run build
+
+    - name: Start Umbraco
+      shell: bash
+      env:
+        SITE_SQL: Server=localhost,1433;Database=umbraco-mcp-smoke;User Id=sa;Password=Moloko99;TrustServerCertificate=True
+      run: |
+        dotnet dev-certs https
+        bash base/.github/scripts/wait-for-sqlserver.sh
+        bash base/scripts/smoke/ci/start-site.sh consumer
+
+    - name: Run ${{ inputs.suite }} ${{ inputs.shard }}
+      shell: bash
+      env:
+        UMBRACO_CLIENT_ID: umbraco-back-office-mcp
+        UMBRACO_CLIENT_SECRET: '1234567890'
+        UMBRACO_BASE_URL: https://localhost:44391
+        UMBRACO_SERVER_URL: http://localhost:56472
+        UMBRACO_ADMIN_EMAIL: admin@admin.com
+        UMBRACO_ADMIN_PASSWORD: '1234567890'
+        NODE_TLS_REJECT_UNAUTHORIZED: '0'
+        HEADLESS: 'true'
+        SLOW_MO: '0'
+      run: bash base/scripts/smoke/ci/run-suite.sh consumer "${{ inputs.consumer }}" "${{ inputs.suite }}" "${{ inputs.shard }}"
+
+    - name: Record the pass
+      shell: bash
+      run: mkdir -p result && echo ok > "result/${{ inputs.phase }}-${{ inputs.id }}-${{ inputs.sdk }}"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: result-${{ inputs.phase }}-${{ inputs.id }}-${{ inputs.sdk }}
+        path: result/
+        retention-days: 7
+        overwrite: true
+
+    - name: Upload logs
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: logs-${{ inputs.phase }}-${{ inputs.id }}-${{ inputs.sdk }}
+        path: |
+          /tmp/umbraco.log
+          consumer/test-failures.log
+          consumer/**/test-results/
+          !consumer/node_modules/**
+        retention-days: 7
+        overwrite: true

@@ -50,12 +50,29 @@ function adminCollections(admin: ServerConfigForCollections, server: ChainedServ
 }
 
 /**
- * The collections the user selected on this server, or `undefined` when
- * there are no consent choices at all. Consent choices without a selection
- * for this server mean the user selected none of it.
+ * Whether the user ticked any modes or collections on consent, for the main
+ * server or any chained one. Other consent fields don't select tools: site
+ * routing (`siteId`, `callbackId`, `region`) is stored on every Cloud-routed
+ * sign-in, and `readOnly` / `selectedSlices` narrow tools without choosing
+ * collections. The main server reads them the same way (`mergeConsentChoices`).
+ */
+function hasCollectionSelection(consent: ConsentChoices): boolean {
+  return (
+    (consent.selectedModes?.length ?? 0) > 0 ||
+    (consent.selectedCollections?.length ?? 0) > 0 ||
+    Object.keys(consent.chainedModeSelections ?? {}).length > 0 ||
+    Object.keys(consent.chainedCollectionSelections ?? {}).length > 0
+  );
+}
+
+/**
+ * The collections the user selected on this server, or `undefined` when the
+ * user selected no collections at all (no consent choices, or only routing,
+ * read-only or slice choices). A selection that leaves this server out means
+ * the user selected none of it.
  */
 function userCollections(consent: ConsentChoices | undefined, server: ChainedServerRegistry): string[] | undefined {
-  if (!consent) return undefined;
+  if (!consent || !hasCollectionSelection(consent)) return undefined;
   const selectedModes = consent.chainedModeSelections?.[server.name];
   if (!selectedModes) return [];
   const fromModes = expandModesToCollections(selectedModes, server.modeRegistry);
